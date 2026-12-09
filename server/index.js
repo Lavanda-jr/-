@@ -71,7 +71,11 @@ const canEditAny = role => role === 'admin' || role === 'editor';
 const hwSchema = z.object({
   subject_id: z.number().int().positive().optional(),
   subject_name: z.string().trim().min(1).max(80).optional(),
-  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  }, 'Укажите существующую дату'),
   description: z.string().trim().min(1).max(4000),
   teacher: z.string().trim().max(120).nullish(),
   link: z.string().trim().url().max(500).refine(value => ['http:', 'https:'].includes(new URL(value).protocol), 'Ссылка должна начинаться с http:// или https://').nullish().or(z.literal('')),
@@ -151,7 +155,11 @@ app.get('/api/homework', wrap(async (req, res) => {
   const { from, to, subject, q } = req.query, p = [req.gid], where = ['h.group_id=$1'];
   if (from) { p.push(from); where.push(`h.due_date >= $${p.length}`); }
   if (to) { p.push(to); where.push(`h.due_date <= $${p.length}`); }
-  if (subject) {\n    const subjectId = Number(subject);\n    if (!Number.isSafeInteger(subjectId) || subjectId <= 0) return res.status(400).json({ error: 'Некорректный предмет' });\n    p.push(subjectId); where.push(`h.subject_id = ${p.length}`);\n  }
+  if (subject) {
+    const subjectId = Number(subject);
+    if (!Number.isSafeInteger(subjectId) || subjectId <= 0) return res.status(400).json({ error: 'Некорректный предмет' });
+    p.push(subjectId); where.push(`h.subject_id = ${p.length}`);
+  }
   if (q) { p.push(`%${String(q).slice(0, 100)}%`); where.push(`h.description ILIKE $${p.length}`); }
   res.json((await pool.query(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY h.due_date, h.id LIMIT 500`, p)).rows);
 }));
