@@ -169,8 +169,8 @@ export async function getScheduleCatalog() {
       try {
         const book = await loadWorkbook(item.url);
         return { name: item.name, groups: extractGroups(book), source: item.url };
-      } catch {
-        return { name: item.name, groups: [], error: 'Файл пока не удалось прочитать' };
+      } catch (error) {
+        return { name: item.name, groups: [], error: error?.message || 'Неизвестная ошибка чтения файла' };
       }
     }));
     institutes.push(...batch);
