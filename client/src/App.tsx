@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 const tg = (window as any).Telegram?.WebApp;
 type HW = { id: number; subject_id: number; subject_name: string; due_date: string; description: string; teacher?: string | null; link?: string | null; author: string; created_by: string };
@@ -6,8 +6,9 @@ type Subject = { id: number; name: string };
 type User = { id: string; first_name: string; last_name?: string; username?: string; role: 'admin' | 'user'; is_active: boolean };
 type Tab = 'home' | 'cal' | 'all' | 'add' | 'me';
 
+let gid = 0;
 async function api<T = any>(path: string, opt: RequestInit = {}): Promise<T> {
-  const r = await fetch('/api' + path, { ...opt, headers: { 'Content-Type': 'application/json', Authorization: 'tma ' + (tg?.initData ?? '') } });
+  const r = await fetch('/api' + path, { ...opt, headers: { 'Content-Type': 'application/json', Authorization: 'tma ' + (tg?.initData ?? ''), 'X-Group': String(gid) } });
   if (r.status === 204) return undefined as T;
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Ошибка запроса');
@@ -31,7 +32,7 @@ function List({ items, onOpen }: { items: HW[]; onOpen: (h: HW) => void }) {
       <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
         {hs.map(h => (
           <button key={h.id} onClick={() => onOpen(h)} className="block w-full px-4 py-3 text-left active:bg-line/60">
-            <div className="text-xs font-medium text-accent">{h.subject_name}</div>
+            <div><span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">{h.subject_name}</span></div>
             <div className="mt-0.5 line-clamp-2 text-[15px] leading-snug">{h.description}</div>
           </button>))}
       </div>
@@ -44,7 +45,7 @@ function Home({ group, onOpen, rev }: { group: string; onOpen: (h: HW) => void; 
   const week = items?.filter(h => h.due_date <= addDays(7)).length ?? 0;
   return <div>
     <h1 className="mt-1 text-3xl font-semibold tracking-tight">{group}</h1>
-    <p className="mb-6 mt-1 text-muted">{items ? `На ближайшие 7 дней: ${week}` : 'Загрузка…'}</p>
+    <p className="mb-6 mt-1 text-muted">{items ? <>На ближайшие 7 дней: <b className="text-accent">{week}</b></> : 'Загрузка…'}</p>
     {items && <List items={items} onOpen={onOpen} />}
   </div>;
 }
@@ -111,8 +112,8 @@ function Form({ subjects, initial, onDone }: { subjects: Subject[]; initial?: HW
   </div>;
 }
 
-function Detail({ h, me, onEdit, onDeleted }: { h: HW; me: User; onEdit: () => void; onDeleted: () => void }) {
-  const can = me.role === 'admin' || String(h.created_by) === String(me.id);
+function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Role; onEdit: () => void; onDeleted: () => void }) {
+  const can = role !== 'member' || String(h.created_by) === String(me.id);
   const del = () => tg?.showConfirm('Удалить задание?', async (ok: boolean) => { if (ok) { await api(`/homework/${h.id}`, { method: 'DELETE' }); onDeleted(); } });
   return <div className="fade">
     <div className="text-sm font-medium text-accent">{h.subject_name}</div>
@@ -127,36 +128,51 @@ function Detail({ h, me, onEdit, onDeleted }: { h: HW; me: User; onEdit: () => v
   </div>;
 }
 
-function Profile({ me, bot }: { me: User; bot: string | null }) {
-  const [users, setUsers] = useState<User[]>([]);
-  const [code, setCode] = useState('');
+type Role = 'admin' | 'editor' | 'member';
+type Group = { id: number; name: string; role: Role };
+type Member = { user_id: string; first_name: string; username?: string; role: Role };
+const ROLE: Record<Role, string> = { admin: 'Админ', editor: 'Редактор', member: 'Участник' };
+const lbl = 'mb-2 mt-8 px-1 text-xs font-medium uppercase tracking-wider text-muted';
+const box = 'divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card';
+
+function Profile({ me, groups, g, bot, onPick, onAdd }: { me: User; groups: Group[]; g: Group; bot: string | null; onPick: (g: Group) => void; onAdd: () => void }) {
+  const [code, setCode] = useState(''), [members, setMembers] = useState<Member[]>([]);
+  const admin = g.role === 'admin';
   const load = useCallback(() => {
-    if (me.role !== 'admin') return;
-    api<User[]>('/users').then(setUsers).catch(() => {});
+    if (!admin) return;
     api<{ code: string }>('/invite').then(r => setCode(r.code)).catch(() => {});
-  }, [me]);
-  const text = `Дневник ДЗ${bot ? ' — @' + bot : ''}. Код приглашения: ${code}`;
-  const copy = () => navigator.clipboard?.writeText(text).then(() => tg?.showAlert?.('Скопировано'));
-  const share = () => bot ? tg?.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent('https://t.me/' + bot)}&text=${encodeURIComponent('Код приглашения: ' + code)}`) : copy();
-  const renew = () => api<{ code: string }>('/invite', { method: 'POST' }).then(r => setCode(r.code));
+    api<Member[]>('/members').then(setMembers).catch(() => {});
+  }, [admin, g.id]);
   useEffect(load, [load]);
-  const patch = (id: string, b: object) => api(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(b) }).then(load);
+  const text = `Дневник ДЗ${bot ? ' — @' + bot : ''}. Группа «${g.name}», код приглашения: ${code}`;
+  const copy = () => navigator.clipboard?.writeText(text).then(() => tg?.showAlert?.('Скопировано'));
+  const share = () => bot ? tg?.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent('https://t.me/' + bot)}&text=${encodeURIComponent(`Группа «${g.name}», код приглашения: ${code}`)}`) : copy();
+  const renew = () => api<{ code: string }>('/invite', { method: 'POST' }).then(r => setCode(r.code));
+  const setRole = (id: string, role: string) => api(`/members/${id}`, { method: 'PATCH', body: JSON.stringify({ role }) }).then(load).catch(e => tg?.showAlert?.(e.message));
+  const kick = (u: Member) => tg?.showConfirm(`Убрать ${u.first_name} из группы?`, (ok: boolean) => { if (ok) api(`/members/${u.user_id}`, { method: 'DELETE' }).then(load); });
   return <div className="fade">
     <h1 className="text-3xl font-semibold tracking-tight">{me.first_name} {me.last_name ?? ''}</h1>
-    <p className="mt-1 text-muted">{me.username ? '@' + me.username + ' · ' : ''}{me.role === 'admin' ? 'Администратор' : 'Участник'}</p>
-    {me.role === 'admin' && <div className="mt-6 rounded-2xl border border-line bg-card p-4">
-      <div className="text-xs font-medium uppercase tracking-wider text-muted">Код приглашения</div>
-      <div className="mt-1 text-2xl font-semibold tracking-widest">{code || '…'}</div>
-      <div className="mt-3 flex gap-5 text-sm text-accent"><button onClick={share}>Поделиться</button><button onClick={copy}>Копировать</button><button onClick={renew}>Новый код</button></div></div>}
-    {me.role === 'admin' && <>
-      <h3 className="mb-2 mt-8 px-1 text-xs font-medium uppercase tracking-wider text-muted">Участники группы</h3>
-      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
-        {users.map(u => <div key={u.id} className="flex items-center justify-between gap-2 px-4 py-3">
-          <div className="min-w-0"><div className="truncate">{u.first_name}</div><div className="text-xs text-muted">{u.role === 'admin' ? 'админ' : 'участник'}{u.is_active ? '' : ' · не одобрен'}</div></div>
-          {String(u.id) !== String(me.id) && <div className="flex shrink-0 gap-3 text-sm text-accent">
-            <button onClick={() => patch(u.id, { is_active: !u.is_active })}>{u.is_active ? 'Закрыть' : 'Одобрить'}</button>
-            <button onClick={() => patch(u.id, { role: u.role === 'admin' ? 'user' : 'admin' })}>{u.role === 'admin' ? 'Снять админа' : 'Сделать админом'}</button></div>}
-        </div>)}</div></>}
+    <p className="mt-1 text-muted">{me.username ? '@' + me.username : ''}</p>
+    <h3 className={lbl}>Мои группы</h3>
+    <div className={box}>
+      {groups.map(x => <button key={x.id} onClick={() => onPick(x)} className="flex w-full items-center justify-between px-4 py-3 text-left">
+        <span className={x.id === g.id ? 'font-medium' : ''}>{x.name}</span>
+        <span className={`text-xs ${x.id === g.id ? 'text-accent' : 'text-muted'}`}>{x.id === g.id ? '● ' : ''}{ROLE[x.role]}</span></button>)}
+      <button onClick={onAdd} className="w-full px-4 py-3 text-left text-accent">＋ Создать группу или войти по коду</button></div>
+    {admin && <>
+      <h3 className={lbl}>Приглашение в «{g.name}»</h3>
+      <div className="rounded-2xl border border-line bg-card p-4">
+        <div className="text-2xl font-semibold tracking-widest text-accent">{code || '…'}</div>
+        <div className="mt-3 flex gap-5 text-sm text-accent"><button onClick={share}>Поделиться</button><button onClick={copy}>Копировать</button><button onClick={renew}>Новый код</button></div></div>
+      <h3 className={lbl}>Участники</h3>
+      <div className={box}>{members.map(u => <div key={u.user_id} className="flex items-center justify-between gap-2 px-4 py-3">
+        <div className="min-w-0"><div className="truncate">{u.first_name}</div>{u.username && <div className="text-xs text-muted">@{u.username}</div>}</div>
+        {String(u.user_id) === String(me.id) ? <span className="text-xs text-muted">вы</span> :
+          <div className="flex shrink-0 items-center gap-3">
+            <select value={u.role} onChange={e => setRole(u.user_id, e.target.value)} className="rounded-lg border border-line bg-bg px-2 py-1 text-sm">
+              {(Object.keys(ROLE) as Role[]).map(r => <option key={r} value={r}>{ROLE[r]}</option>)}</select>
+            <button onClick={() => kick(u)} className="text-sm text-red-500">✕</button></div>}
+      </div>)}</div></>}
   </div>;
 }
 
@@ -184,59 +200,87 @@ function Cal({ onOpen, rev }: { onOpen: (h: HW) => void; rev: number }) {
   </div>;
 }
 
-function Join({ onDone }: { onDone: (u: User) => void }) {
-  const [code, setCode] = useState(''), [err, setErr] = useState('');
+function Onboard({ onDone, onCancel }: { onDone: (g: Group) => void; onCancel?: () => void }) {
+  const [mode, setMode] = useState<'new' | 'join'>('new'), [val, setVal] = useState(''), [err, setErr] = useState('');
   const go = async () => {
-    try { const r = await api<{ user: User }>('/join', { method: 'POST', body: JSON.stringify({ code }) }); haptic('success'); onDone(r.user); }
-    catch (e: any) { setErr(e.message); haptic('error'); }
+    try {
+      const g = await api<Group>(mode === 'new' ? '/groups' : '/join', { method: 'POST', body: JSON.stringify(mode === 'new' ? { name: val } : { code: val }) });
+      haptic('success'); onDone(g);
+    } catch (e: any) { setErr(e.message); haptic('error'); }
   };
-  return <div className="fade pt-24 text-center">
-    <h1 className="text-2xl font-semibold tracking-tight">Вход в группу</h1>
-    <p className="mb-6 mt-2 text-muted">Введите код приглашения от администратора</p>
-    <input value={code} onChange={e => setCode(e.target.value)} placeholder="КОД" autoCapitalize="characters" className={field + ' text-center uppercase tracking-widest'} />
+  return <div className="fade pt-16 text-center">
+    <h1 className="text-2xl font-semibold tracking-tight">{onCancel ? 'Ещё одна группа' : 'Добро пожаловать'}</h1>
+    <p className="mb-6 mt-2 text-muted">Создайте свою группу или войдите по коду от админа</p>
+    <div className="mb-4 flex rounded-xl border border-line bg-card p-1">
+      {([['new', 'Создать'], ['join', 'Войти по коду']] as const).map(([m, l]) => (
+        <button key={m} onClick={() => { setMode(m); setVal(''); setErr(''); }} className={`flex-1 rounded-lg py-2 text-sm ${mode === m ? 'bg-accent text-white' : 'text-muted'}`}>{l}</button>))}</div>
+    <input value={val} onChange={e => setVal(e.target.value)} maxLength={60} placeholder={mode === 'new' ? 'Название группы' : 'КОД'} className={field + (mode === 'join' ? ' text-center uppercase tracking-widest' : '')} />
     {err && <p className="mt-3 text-sm text-red-500">{err}</p>}
-    <button onClick={go} className="mt-4 w-full rounded-xl bg-accent py-3 text-white">Войти</button>
+    <button onClick={go} className="mt-4 w-full rounded-xl bg-accent py-3 text-white">{mode === 'new' ? 'Создать группу' : 'Войти'}</button>
+    {onCancel && <button onClick={onCancel} className="mt-4 text-muted">Отмена</button>}
   </div>;
 }
 
+const Ico = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+const NAV: [Tab, string, ReactNode][] = [
+  ['home', 'Главная', <path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />],
+  ['cal', 'Календарь', <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18M8 3v4M16 3v4" /></>],
+  ['add', 'Добавить', <path d="M12 5v14M5 12h14" />],
+  ['all', 'Все', <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />],
+  ['me', 'Профиль', <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>],
+];
+
 export default function App() {
-  const [me, setMe] = useState<{ user: User; group: string; bot: string | null } | null>(null), [fatal, setFatal] = useState('');
+  const [me, setMe] = useState<{ user: User; groups: Group[]; bot: string | null } | null>(null), [fatal, setFatal] = useState('');
+  const [g, setG] = useState<Group | null>(null), [adding, setAdding] = useState(false);
   const [subjects, setSubjects] = useState<Subject[]>([]), [tab, setTab] = useState<Tab>('home');
   const [open, setOpen] = useState<HW | null>(null), [edit, setEdit] = useState(false), [rev, setRev] = useState(0);
 
+  const pick = (x: Group) => {
+    gid = x.id; try { localStorage.setItem('gid', String(x.id)); } catch {}
+    setG(x); setOpen(null); setEdit(false); setAdding(false); setTab('home'); setRev(r => r + 1);
+  };
   useEffect(() => {
     tg?.ready(); tg?.expand();
     const theme = () => (document.documentElement.dataset.theme = tg?.colorScheme === 'dark' ? 'dark' : 'light');
     theme(); tg?.onEvent?.('themeChanged', theme);
     if (!tg?.initData) return setFatal('Откройте приложение через Telegram-бота');
-    api('/me').then(setMe).catch(e => setFatal(e.message));
+    api<{ user: User; groups: Group[]; bot: string | null }>('/me').then(r => {
+      setMe(r);
+      let saved = 0; try { saved = Number(localStorage.getItem('gid')); } catch {}
+      const x = r.groups.find(y => y.id === saved) ?? r.groups[0];
+      if (x) pick(x);
+    }).catch(e => setFatal(e.message));
   }, []);
-  useEffect(() => { if (me) api<Subject[]>('/subjects').then(setSubjects).catch(() => {}); }, [me, rev]);
+  useEffect(() => { if (g) api<Subject[]>('/subjects').then(setSubjects).catch(() => {}); }, [g, rev]);
 
-  const back = useCallback(() => { if (edit) setEdit(false); else setOpen(null); }, [edit]);
+  const back = useCallback(() => { if (adding) setAdding(false); else if (edit) setEdit(false); else setOpen(null); }, [adding, edit]);
   useEffect(() => {
     const bb = tg?.BackButton; if (!bb) return;
-    open || edit ? bb.show() : bb.hide(); bb.onClick(back); return () => bb.offClick(back);
-  }, [open, edit, back]);
+    open || edit || (adding && g) ? bb.show() : bb.hide(); bb.onClick(back); return () => bb.offClick(back);
+  }, [open, edit, adding, g, back]);
 
   if (fatal) return <p className="p-8 pt-24 text-center text-muted">{fatal}</p>;
   if (!me) return <p className="p-8 pt-24 text-center text-muted">Загрузка…</p>;
-  if (!me.user.is_active) return <div className="mx-auto max-w-xl px-4"><Join onDone={u => setMe({ ...me, user: u })} /></div>;
+  if (!g || adding) return <div className="mx-auto max-w-xl px-4"><Onboard onCancel={g ? () => setAdding(false) : undefined}
+    onDone={x => { setMe({ ...me, groups: [...me.groups.filter(y => y.id !== x.id), x] }); pick(x); }} /></div>;
   const done = () => { setRev(r => r + 1); setOpen(null); setEdit(false); setTab('home'); };
   const go = (t: Tab) => { setOpen(null); setEdit(false); setTab(t); };
 
   return <div className="mx-auto min-h-screen max-w-xl px-4 pb-32 pt-6">
     {open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
-      : open ? <Detail h={open} me={me.user} onEdit={() => setEdit(true)} onDeleted={done} />
-      : tab === 'home' ? <Home group={me.group} onOpen={setOpen} rev={rev} />
+      : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
+      : tab === 'home' ? <Home group={g.name} onOpen={setOpen} rev={rev} />
       : tab === 'cal' ? <Cal onOpen={setOpen} rev={rev} />
       : tab === 'all' ? <All subjects={subjects} onOpen={setOpen} rev={rev} />
       : tab === 'add' ? <Form key={rev} subjects={subjects} onDone={done} />
-      : <Profile me={me.user} bot={me.bot} />}
+      : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} onPick={pick} onAdd={() => setAdding(true)} />}
     <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-      <div className="mx-auto grid max-w-xl grid-cols-5 items-center py-2">
-        {([['home', 'Главная'], ['cal', 'Календарь'], ['add', '＋'], ['all', 'Все'], ['me', 'Профиль']] as [Tab, string][]).map(([t, l]) => (
-          <button key={t} onClick={() => go(t)} className={t === 'add' ? 'mx-auto rounded-full bg-accent px-6 py-1.5 text-xl text-white' : `px-1 py-2 text-xs ${tab === t && !open ? 'font-semibold text-fg' : 'text-muted'}`}>{l}</button>))}
+      <div className="mx-auto grid max-w-xl grid-cols-5 items-center py-1.5">
+        {NAV.map(([t, l, ic]) => t === 'add'
+          ? <button key={t} onClick={() => go(t)} aria-label={l} className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accent text-white shadow-lg shadow-accent/30 active:scale-95"><Ico>{ic}</Ico></button>
+          : <button key={t} onClick={() => go(t)} aria-label={l} className={`flex flex-col items-center gap-0.5 py-1.5 ${tab === t && !open ? 'text-accent' : 'text-muted'}`}>
+              <Ico>{ic}</Ico><span className="hidden text-[10px] min-[380px]:block">{l}</span></button>)}
       </div></nav>
   </div>;
 }

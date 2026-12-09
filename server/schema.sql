@@ -36,3 +36,21 @@ CREATE TABLE IF NOT EXISTS homework_history (
   id SERIAL PRIMARY KEY, homework_id INT, changed_by BIGINT,
   action TEXT, snapshot JSONB, at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ===== Несколько групп =====
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS groups (
+  id SERIAL PRIMARY KEY, name TEXT NOT NULL, invite_code TEXT UNIQUE NOT NULL,
+  created_by BIGINT REFERENCES users(id), created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS memberships (
+  group_id INT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin','editor','member')),
+  PRIMARY KEY (group_id, user_id)
+);
+ALTER TABLE subjects ADD COLUMN IF NOT EXISTS group_id INT REFERENCES groups(id) ON DELETE CASCADE;
+ALTER TABLE homework ADD COLUMN IF NOT EXISTS group_id INT REFERENCES groups(id) ON DELETE CASCADE;
+ALTER TABLE subjects DROP CONSTRAINT IF EXISTS subjects_name_key;
+CREATE UNIQUE INDEX IF NOT EXISTS subjects_group_name ON subjects(group_id, name);
+CREATE INDEX IF NOT EXISTS homework_group_due ON homework(group_id, due_date);
