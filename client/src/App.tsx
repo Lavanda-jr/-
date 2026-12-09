@@ -501,7 +501,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
       </div>
       <div className="grid grid-cols-7 text-center text-xs text-muted">{['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => <div key={d} className="py-2">{d}</div>)}</div>
       <div className="grid grid-cols-7 gap-y-1">{cells.map((d, i) => d === null ? <div key={i} /> : (
-        <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : lessonsForDate(new Date(key(d) + 'T12:00:00')).length ? 'bg-sky-500/5 font-medium text-sky-700/70 dark:text-sky-300/70' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
+        <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : lessonsForDate(new Date(key(d) + 'T12:00:00')).length ? 'bg-blue-500/5 font-medium text-blue-700/85 dark:text-blue-300/85' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-pink-500'}`} />}
@@ -524,7 +524,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         {dayLessons.length > 0 && <section className="mb-4">
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
           <div className="space-y-2">{dayLessons.map((lesson, i) => <button type="button" key={lesson.id ?? i} onClick={() => onLessonHomework(sel, lesson.subject)} className="block w-full rounded-xl border border-line bg-card px-3 py-3 text-left active:bg-line/60">
-            <div className="text-xs font-medium text-sky-700/70">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>{lesson.lesson_type && <div className="mt-1 text-xs font-medium text-accent">{lesson.lesson_type}</div>}{lesson.subgroup && lesson.subgroup !== 'both' && <div className="mt-1 text-xs text-muted">Подгруппа {lesson.subgroup}</div>}
+            <div className="text-xs font-medium text-blue-700/85 dark:text-blue-300/85">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>{lesson.lesson_type && <div className="mt-1 text-xs font-medium text-accent">{lesson.lesson_type}</div>}{lesson.subgroup && lesson.subgroup !== 'both' && <div className="mt-1 text-xs text-muted">Подгруппа {lesson.subgroup}</div>}
             {(lesson.teacher || lesson.room) && <div className="mt-1 text-xs text-muted">{lesson.room}</div>}
           </button>)}</div>
         </section>}
