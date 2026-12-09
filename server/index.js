@@ -160,8 +160,9 @@ app.use('/api', inGroup);
 app.get('/api/notifications', wrap(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, homework_id, type, title, body, created_at, scheduled_at, read_at
-     FROM notifications WHERE user_id=$1 AND group_id=$2
-     ORDER BY COALESCE(scheduled_at, created_at) DESC LIMIT 200`,
+     FROM notifications WHERE user_id=$1 AND (group_id=$2 OR type='custom_reminder')
+     ORDER BY CASE WHEN type='custom_reminder' AND scheduled_at > now() THEN 0 ELSE 1 END,
+              COALESCE(scheduled_at, created_at) DESC LIMIT 200`,
     [req.user.id, req.gid]
   );
   // Future reminders remain visible, but do not count as unread until their time arrives.
