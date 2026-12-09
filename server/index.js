@@ -372,8 +372,8 @@ app.delete('/api/subjects/:id', wrap(async (req, res) => {
   res.status(204).end();
 }));
 
-const SELECT = `SELECT h.*, s.name AS subject_name, COALESCE(u.display_name, u.first_name) AS author
-  FROM homework h JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by`;
+const SELECT = `SELECT h.*, COALESCE(s.name, h.subject_label, 'Без предмета') AS subject_name, COALESCE(u.display_name, u.first_name) AS author
+  FROM homework h LEFT JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by`;
 
 app.get('/api/homework', wrap(async (req, res) => {
   const { from, to, subject, q } = req.query, p = [req.gid], where = ['h.group_id=$1'];

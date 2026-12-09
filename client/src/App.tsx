@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 const tg = (window as any).Telegram?.WebApp;
 type HW = { id: number; subject_id: number; subject_name: string; due_date: string; description: string; teacher?: string | null; link?: string | null; author: string; created_by: string; progress_status?: Exclude<ProgressStatus, 'not_started'> | null };
@@ -73,7 +73,7 @@ function List({ items, subjects, onOpen }: { items: HW[]; subjects: Subject[]; o
 const primaryActionClass = 'shrink-0 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-accent/30 active:scale-95';
 
 function All({ subjects, groupId, onOpen, onCreate, rev }: { subjects: Subject[]; groupId: number; onOpen: (h: HW) => void; onCreate: () => void; rev: number }) {
-  const [q, setQ] = useState(''), [sub, setSub] = useState(0), [from, setFrom] = useState(addDays(0)), [items, setItems] = useState<HW[]>([]);
+  const [q, setQ] = useState(''), [sub, setSub] = useState(0), [from, setFrom] = useState(''), [items, setItems] = useState<HW[]>([]);
   useEffect(() => { setSub(0); }, [groupId]);
   useEffect(() => {
     let active = true;
@@ -93,7 +93,8 @@ function All({ subjects, groupId, onOpen, onCreate, rev }: { subjects: Subject[]
       </select>
     </div>
     <div className="mb-6 flex min-h-10 items-center gap-3 text-sm text-muted">
-      <label className="flex items-center gap-2">Начиная с <input type="date" value={from} onChange={e => setFrom(e.target.value || addDays(0))} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" /></label>
+      <label className="flex items-center gap-2">Срок от <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" /></label>
+      {from && <button type="button" onClick={() => setFrom('')} className="text-accent">Сбросить</button>}
     </div>
     <List items={items} subjects={subjects} onOpen={onOpen} />
   </div>;
@@ -128,11 +129,16 @@ function Form({ subjects, initial, defaultDate, presetSubject, onDone }: { subje
       haptic('success'); onDone(hw);
     } catch (e: any) { setErr(e.message); haptic('error'); } finally { setBusy(false); tg?.MainButton.hideProgress?.(); }
   };
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
   useEffect(() => {
-    if (!tg) return;
-    tg.MainButton.setText(initial ? 'Сохранить' : 'Добавить задание'); tg.MainButton.show(); tg.MainButton.onClick(submit);
-    return () => { tg.MainButton.offClick(submit); tg.MainButton.hide(); };
-  });
+    if (!tg?.MainButton) return;
+    const handler = () => submitRef.current();
+    tg.MainButton.setText(initial ? 'Сохранить' : 'Добавить задание');
+    tg.MainButton.onClick(handler);
+    tg.MainButton.show();
+    return () => { tg.MainButton.offClick(handler); tg.MainButton.hide(); };
+  }, [initial?.id]);
   const paste = () => tg?.readTextFromClipboard?.((t: string | null) => t && setDesc(t));
 
   return <div className="fade space-y-3">
@@ -496,7 +502,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : lessonsForDate(new Date(key(d) + 'T12:00:00')).length ? 'bg-sky-500/10 font-medium text-sky-700 dark:text-sky-300' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
-            {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
+            {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-pink-500'}`} />}
 
           </span>
         </button>))}</div>
@@ -522,7 +528,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         </section>}
         {eventError && <p className="mb-2 text-sm text-red-500">{eventError}</p>}
         {dayEvents.map(event => <div key={event.id} className="mb-3 rounded-2xl border border-line bg-card p-4">
-          <div className="text-xs font-medium text-emerald-600">СОБЫТИЕ · {new Date(event.scheduled_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
+          <div className="text-xs font-medium text-pink-600 dark:text-pink-400">СОБЫТИЕ · {new Date(event.scheduled_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
           <div className="mt-1 font-medium">{event.title}</div>{event.body && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{event.body}</p>}
           <div className="mt-3 flex items-center justify-end gap-4 text-xs">
             <button onClick={() => hideEvent(event.id)} className="text-muted">Скрыть у себя</button>
@@ -735,6 +741,7 @@ export default function App() {
   const [subjects, setSubjects] = useState<Subject[]>([]), [tab, setTab] = useState<Tab>('assignments');
   const [open, setOpen] = useState<HW | null>(null), [edit, setEdit] = useState(false), [rev, setRev] = useState(0), [unread, setUnread] = useState(0);
   const [reminderEdit, setReminderEdit] = useState<NotificationItem | null>(null);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [homeworkSubject, setHomeworkSubject] = useState<string | null>(null);
   const [eventCreate, setEventCreate] = useState(false), [eventDate, setEventDate] = useState<string | null>(null), [homeworkDate, setHomeworkDate] = useState<string | null>(null);
 
@@ -761,6 +768,15 @@ export default function App() {
     return () => { active = false; };
   }, [g?.id, rev]);
 
+  useEffect(() => {
+    const isTextEntry = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest('input, textarea, select, [contenteditable="true"]');
+    const onFocus = (event: FocusEvent) => setKeyboardOpen(isTextEntry(event.target));
+    const onBlur = () => requestAnimationFrame(() => setKeyboardOpen(isTextEntry(document.activeElement)));
+    document.addEventListener('focusin', onFocus);
+    document.addEventListener('focusout', onBlur);
+    return () => { document.removeEventListener('focusin', onFocus); document.removeEventListener('focusout', onBlur); };
+  }, []);
+
   const updateUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { if (g) api<{ items: NotificationItem[]; unread: number }>('/notifications').then(r => setUnread(r.unread)).catch(() => {}); }, [g, rev]);
   const back = useCallback(() => { if (adding) setAdding(false); else if (homeworkDate) setHomeworkDate(null); else if (eventCreate) { setEventCreate(false); setEventDate(null); } else if (reminderEdit) setReminderEdit(null); else if (edit) setEdit(false); else setOpen(null); }, [adding, homeworkDate, eventCreate, reminderEdit, edit]);
@@ -777,7 +793,8 @@ export default function App() {
   const reminderDone = () => { setRev(r => r + 1); setReminderEdit(null); setEventCreate(false); setEventDate(null); setTab('notifications'); };
   const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setEventCreate(false); setEventDate(null); setHomeworkDate(null); setTab(t); };
 
-  return <div className="mx-auto min-h-screen max-w-xl px-4 pb-32 pt-6">
+  return <div className="mx-auto min-h-[100dvh] max-w-xl px-4 pb-32 pt-[max(1.5rem,env(safe-area-inset-top))]">
+    {keyboardOpen && <button type="button" onClick={() => { const active = document.activeElement; if (active instanceof HTMLElement) active.blur(); }} className="fixed right-4 top-[max(0.75rem,env(safe-area-inset-top))] z-50 rounded-full border border-line bg-card px-4 py-2 text-sm font-medium shadow-lg">Готово</button>}
     {eventCreate ? <EventForm key={eventDate ?? 'event'} initialDate={eventDate} onDone={reminderDone} onCancel={() => { setEventCreate(false); setEventDate(null); }} /> : homeworkDate ? <Form key={homeworkDate + (homeworkSubject ?? '')} subjects={subjects} defaultDate={homeworkDate} presetSubject={homeworkSubject ?? undefined} onDone={done} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} isAdmin={g.role === 'admin'} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
       : open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
       : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
@@ -788,10 +805,10 @@ export default function App() {
       : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} subjects={subjects} onDeleteSubject={id => setSubjects(prev => prev.filter(s => s.id !== id))} onDeleteGroup={() => { const remaining = me.groups.filter(x => x.id !== g.id); setMe({ ...me, groups: remaining }); setUnread(0); if (remaining.length) pick(remaining[0]); else { gid = 0; try { localStorage.removeItem('gid'); } catch {} setG(null); setSubjects([]); setOpen(null); setAdding(false); setTab('assignments'); } }} onPick={pick} onAdd={() => setAdding(true)}
           onProfileChange={u => setMe(prev => prev ? { ...prev, user: u } : prev)}
           onGroupChange={next => { setG(next); setMe(prev => prev ? { ...prev, groups: prev.groups.map(x => x.id === next.id ? next : x) } : prev); }} />}
-    <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    {!keyboardOpen && <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <div className="mx-auto grid max-w-xl grid-cols-4 items-center py-1.5">
         {NAV.map(([t, l, ic]) => <button key={t} onClick={() => go(t)} aria-label={l} className={`flex flex-col items-center gap-0.5 py-1.5 ${tab === t && !open ? 'text-accent' : 'text-muted'}`}>
           <span className="relative"><Ico>{ic}</Ico>{t === "notifications" && unread > 0 && <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] text-white">{unread > 9 ? "9+" : unread}</span>}</span><span className="hidden text-[10px] min-[380px]:block">{l}</span></button>)}
-      </div></nav>
+      </div></nav>}
   </div>;
 }
