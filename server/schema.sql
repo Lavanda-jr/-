@@ -108,3 +108,6 @@ CREATE TABLE IF NOT EXISTS schedule_lessons (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS schedule_lessons_group ON schedule_lessons(group_id, weekday, time_label);
+
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS broadcast_id UUID;
+CREATE INDEX IF NOT EXISTS notifications_broadcast ON notifications(broadcast_id) WHERE broadcast_id IS NOT NULL;
