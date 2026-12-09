@@ -10,7 +10,7 @@ const PROGRESS_LABEL: Record<ProgressStatus, string> = {
   done: 'Выполнено',
 };
 type User = { id: string; first_name: string; last_name?: string; username?: string; display_name?: string | null; role: 'admin' | 'user'; is_active: boolean };
-type Tab = 'assignments' | 'cal' | 'add' | 'notifications' | 'me';
+type Tab = 'assignments' | 'cal' | 'notifications' | 'me';
 
 let gid = 0;
 async function api<T = any>(path: string, opt: RequestInit = {}): Promise<T> {
@@ -46,7 +46,7 @@ function List({ items, onOpen }: { items: HW[]; onOpen: (h: HW) => void }) {
     </section>))}</div>;
 }
 
-function All({ subjects, onOpen, rev }: { subjects: Subject[]; onOpen: (h: HW) => void; rev: number }) {
+function All({ subjects, onOpen, onCreate, rev }: { subjects: Subject[]; onOpen: (h: HW) => void; onCreate: () => void; rev: number }) {
   const [q, setQ] = useState(''), [sub, setSub] = useState(0), [from, setFrom] = useState(addDays(0)), [items, setItems] = useState<HW[]>([]);
   useEffect(() => {
     const p = new URLSearchParams(); if (q) p.set('q', q); if (sub) p.set('subject', String(sub)); if (from) p.set('from', from);
@@ -54,7 +54,7 @@ function All({ subjects, onOpen, rev }: { subjects: Subject[]; onOpen: (h: HW) =
     return () => clearTimeout(t);
   }, [q, sub, from, rev]);
   return <div>
-    <h1 className="mb-4 text-3xl font-semibold tracking-tight">Все задания</h1>
+    <div className="mb-4 flex items-center justify-between gap-3"><h1 className="text-3xl font-semibold tracking-tight">Все задания</h1><button onClick={onCreate} className="shrink-0 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white">＋ Задание</button></div>
     <input value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск" className="mb-3 w-full rounded-xl border border-line bg-card px-4 py-2.5 outline-none focus:border-accent" />
     <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1">
       {[{ id: 0, name: 'Все' }, ...subjects].map(s => (
@@ -68,9 +68,9 @@ function All({ subjects, onOpen, rev }: { subjects: Subject[]; onOpen: (h: HW) =
 }
 
 const field = 'w-full rounded-xl border border-line bg-card px-4 py-3 outline-none focus:border-accent';
-function Form({ subjects, initial, onDone }: { subjects: Subject[]; initial?: HW; onDone: (h: HW) => void }) {
+function Form({ subjects, initial, defaultDate, onDone }: { subjects: Subject[]; initial?: HW; defaultDate?: string; onDone: (h: HW) => void }) {
   const [sid, setSid] = useState<string>(initial ? String(initial.subject_id) : '');
-  const [newName, setNewName] = useState(''), [date, setDate] = useState(initial?.due_date ?? addDays(1));
+  const [newName, setNewName] = useState(''), [date, setDate] = useState(initial?.due_date ?? defaultDate ?? addDays(1));
   const [desc, setDesc] = useState(initial?.description ?? ''), [teacher, setTeacher] = useState(initial?.teacher ?? '');
   const [link, setLink] = useState(initial?.link ?? ''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
 
@@ -348,7 +348,7 @@ function ScheduleView({ schedule }: { schedule: ScheduleState | null }) {
 
 type CalendarEvent = { id: string; title: string; body: string; scheduled_at: string; created_at: string; read_at: string | null };
 
-function Cal({ onOpen, rev }: { onOpen: (h: HW) => void; rev: number }) {
+function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen: (h: HW) => void; onCreateHomework: (date: string) => void; onCreateEvent: (date: string) => void; isAdmin: boolean; rev: number }) {
   const [m, setM] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [sel, setSel] = useState(iso(new Date())), [items, setItems] = useState<HW[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -366,10 +366,22 @@ function Cal({ onOpen, rev }: { onOpen: (h: HW) => void; rev: number }) {
   const key = (d: number) => iso(new Date(m.getFullYear(), m.getMonth(), d));
   const shift = (n: number) => setM(new Date(m.getFullYear(), m.getMonth() + n, 1));
   const todayKey = iso(new Date());
+  const selectedDate = new Date(sel + 'T12:00:00');
+  const weekdayNames = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
+  const selectedWeekday = weekdayNames[selectedDate.getDay()];
+  const weekdayIndex = (value: string) => {
+    const v = value.toLowerCase().replace(/ё/g, 'е').replace(/\./g, '').trim();
+    const names = [['вс','воскресенье'],['пн','понедельник'],['вт','вторник'],['ср','среда'],['чт','четверг'],['пт','пятница'],['сб','суббота']];
+    return names.findIndex(parts => parts.some(part => v === part || v.startsWith(part)));
+  };
+  const dayLessons = (schedule?.lessons ?? []).filter(lesson => weekdayIndex(lesson.weekday) === selectedDate.getDay())
+    .sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
+  const dayItems = items.filter(h => h.due_date === sel);
+  const dayEvents = events.filter(event => iso(new Date(event.scheduled_at)) === sel);
   return <div className="fade">
     <div className="mb-5 flex rounded-xl border border-line bg-card p-1">
-      <button onClick={() => setView('deadlines')} className={`flex-1 rounded-lg py-2 text-sm ${view === 'deadlines' ? 'bg-accent text-white' : 'text-muted'}`}>Дедлайны</button>
-      <button onClick={() => setView('schedule')} className={`flex-1 rounded-lg py-2 text-sm ${view === 'schedule' ? 'bg-accent text-white' : 'text-muted'}`}>Расписание</button>
+      <button onClick={() => setView('deadlines')} className={`flex-1 rounded-lg py-2 text-sm ${view === 'deadlines' ? 'bg-accent text-white' : 'text-muted'}`}>Календарь</button>
+      <button onClick={() => setView('schedule')} className={`flex-1 rounded-lg py-2 text-sm ${view === 'schedule' ? 'bg-accent text-white' : 'text-muted'}`}>Все пары</button>
     </div>
     {view === 'schedule' ? <ScheduleView schedule={schedule} /> : <>
       <div className="mb-4 flex items-center justify-between">
@@ -382,16 +394,25 @@ function Cal({ onOpen, rev }: { onOpen: (h: HW) => void; rev: number }) {
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
+            {schedule?.lessons.some(lesson => weekdayIndex(lesson.weekday) === new Date(key(d) + 'T12:00:00').getDay()) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/70' : 'bg-sky-500'}`} />}
           </span>
         </button>))}</div>
-      <div className="mt-6 space-y-3">
-        {events.filter(event => iso(new Date(event.scheduled_at)) === sel).map(event => <div key={event.id} className="rounded-2xl border border-line bg-card p-4">
+      <div className="mt-6">
+        <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">{selectedDate.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><button onClick={() => onCreateHomework(sel)} className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-white">＋ ДЗ</button></div>
+        {dayLessons.length > 0 && <section className="mb-4">
+          <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
+          <div className="space-y-2">{dayLessons.map((lesson, i) => <div key={lesson.id ?? i} className="rounded-xl border border-line bg-card px-3 py-3">
+            <div className="text-xs font-medium text-sky-600">{lesson.time_label}</div><div className="mt-1 font-medium">{lesson.subject}</div>
+            {(lesson.teacher || lesson.room) && <div className="mt-1 text-xs text-muted">{[lesson.teacher, lesson.room].filter(Boolean).join(' · ')}</div>}
+          </div>)}</div>
+        </section>}
+        {dayEvents.map(event => <div key={event.id} className="mb-3 rounded-2xl border border-line bg-card p-4">
           <div className="text-xs font-medium text-emerald-600">СОБЫТИЕ · {new Date(event.scheduled_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
-          <div className="mt-1 font-medium">{event.title}</div>
-          {event.body && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{event.body}</p>}
+          <div className="mt-1 font-medium">{event.title}</div>{event.body && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{event.body}</p>}
         </div>)}
-        {items.some(h => h.due_date === sel) ? <List items={items.filter(h => h.due_date === sel)} onOpen={onOpen} />
-          : !events.some(event => iso(new Date(event.scheduled_at)) === sel) ? <p className="py-12 text-center text-muted">На эту дату нет заданий и событий</p> : null}
+        {dayItems.length > 0 && <List items={dayItems} onOpen={onOpen} />}
+        {dayLessons.length === 0 && dayEvents.length === 0 && dayItems.length === 0 && <p className="py-10 text-center text-sm text-muted">На эту дату пока нет пар, событий и заданий.</p>}
+        {isAdmin && <button onClick={() => onCreateEvent(sel)} className="mt-4 w-full rounded-xl border border-line bg-card py-3 text-sm font-medium">＋ Общее событие на эту дату</button>}
       </div>
     </>}
   </div>;
@@ -420,9 +441,10 @@ function Onboard({ onDone, onCancel }: { onDone: (g: Group) => void; onCancel?: 
 
 
 
-function EventForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+function EventForm({ onDone, onCancel, initialDate }: { onDone: () => void; onCancel: () => void; initialDate?: string | null }) {
   const makeDefault = () => {
-    const d = new Date(Date.now() + 3600000);
+    const d = initialDate ? new Date(initialDate + 'T12:00:00') : new Date(Date.now() + 3600000);
+    if (!initialDate || initialDate === addDays(0)) d.setTime(Math.max(d.getTime(), Date.now() + 3600000));
     d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
     return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
   };
@@ -555,7 +577,6 @@ const Ico = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" 
 const NAV: [Tab, string, ReactNode][] = [
   ['assignments', 'Задания', <path d="M3 10.5 12 3l9 7.5M5 9v12h14V9M9 21v-7h6v7" />],
   ['cal', 'Календарь', <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18M8 3v4M16 3v4" /></>],
-  ['add', 'Добавить', <path d="M12 5v14M5 12h14" />],
   ['notifications', 'Уведомления', <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>],
   ['me', 'Профиль', <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>],
 ];
@@ -566,11 +587,11 @@ export default function App() {
   const [subjects, setSubjects] = useState<Subject[]>([]), [tab, setTab] = useState<Tab>('assignments');
   const [open, setOpen] = useState<HW | null>(null), [edit, setEdit] = useState(false), [rev, setRev] = useState(0), [unread, setUnread] = useState(0);
   const [reminderEdit, setReminderEdit] = useState<NotificationItem | null>(null);
-  const [eventCreate, setEventCreate] = useState(false);
+  const [eventCreate, setEventCreate] = useState(false), [eventDate, setEventDate] = useState<string | null>(null), [homeworkDate, setHomeworkDate] = useState<string | null>(null);
 
   const pick = (x: Group) => {
     gid = x.id; try { localStorage.setItem('gid', String(x.id)); } catch {}
-    setG(x); setOpen(null); setEdit(false); setAdding(false); setReminderEdit(null); setEventCreate(false); setTab('assignments'); setRev(r => r + 1);
+    setG(x); setOpen(null); setEdit(false); setAdding(false); setReminderEdit(null); setEventCreate(false); setEventDate(null); setHomeworkDate(null); setTab('assignments'); setRev(r => r + 1);
   };
   useEffect(() => {
     tg?.ready(); tg?.expand();
@@ -588,37 +609,35 @@ export default function App() {
 
   const updateUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { if (g) api<{ items: NotificationItem[]; unread: number }>('/notifications').then(r => setUnread(r.unread)).catch(() => {}); }, [g, rev]);
-  const back = useCallback(() => { if (adding) setAdding(false); else if (eventCreate) setEventCreate(false); else if (reminderEdit) setReminderEdit(null); else if (edit) setEdit(false); else setOpen(null); }, [adding, reminderEdit, edit]);
+  const back = useCallback(() => { if (adding) setAdding(false); else if (homeworkDate) setHomeworkDate(null); else if (eventCreate) { setEventCreate(false); setEventDate(null); } else if (reminderEdit) setReminderEdit(null); else if (edit) setEdit(false); else setOpen(null); }, [adding, homeworkDate, reminderEdit, edit]);
   useEffect(() => {
     const bb = tg?.BackButton; if (!bb) return;
-    open || edit || reminderEdit || eventCreate || (adding && g) ? bb.show() : bb.hide(); bb.onClick(back); return () => bb.offClick(back);
-  }, [open, edit, reminderEdit, eventCreate, adding, g, back]);
+    open || edit || reminderEdit || eventCreate || homeworkDate || (adding && g) ? bb.show() : bb.hide(); bb.onClick(back); return () => bb.offClick(back);
+  }, [open, edit, reminderEdit, eventCreate, homeworkDate, adding, g, back]);
 
   if (fatal) return <p className="p-8 pt-24 text-center text-muted">{fatal}</p>;
   if (!me) return <p className="p-8 pt-24 text-center text-muted">Загрузка…</p>;
   if (!g || adding) return <div className="mx-auto max-w-xl px-4"><Onboard onCancel={g ? () => setAdding(false) : undefined}
     onDone={x => { setMe({ ...me, groups: [...me.groups.filter(y => y.id !== x.id), x] }); pick(x); }} /></div>;
-  const done = () => { setRev(r => r + 1); setOpen(null); setEdit(false); setTab('assignments'); };
-  const reminderDone = () => { setRev(r => r + 1); setReminderEdit(null); setEventCreate(false); setTab('notifications'); };
-  const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setEventCreate(false); setTab(t); };
+  const done = () => { setRev(r => r + 1); setOpen(null); setEdit(false); setHomeworkDate(null); setTab('assignments'); };
+  const reminderDone = () => { setRev(r => r + 1); setReminderEdit(null); setEventCreate(false); setEventDate(null); setTab('notifications'); };
+  const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setEventCreate(false); setEventDate(null); setHomeworkDate(null); setTab(t); };
 
   return <div className="mx-auto min-h-screen max-w-xl px-4 pb-32 pt-6">
-    {eventCreate ? <EventForm onDone={reminderDone} onCancel={() => setEventCreate(false)} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} isAdmin={g.role === 'admin'} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
+    {eventCreate ? <EventForm key={eventDate ?? 'event'} initialDate={eventDate} onDone={reminderDone} onCancel={() => { setEventCreate(false); setEventDate(null); }} /> : homeworkDate ? <Form key={homeworkDate} subjects={subjects} defaultDate={homeworkDate} onDone={done} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} isAdmin={g.role === 'admin'} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
       : open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
       : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
-      : tab === 'assignments' ? <All subjects={subjects} onOpen={setOpen} rev={rev} />
-      : tab === 'cal' ? <Cal onOpen={setOpen} rev={rev} />
-      : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} userId={String(me.user.id)} isAdmin={g.role === 'admin'} onCreateEvent={() => setEventCreate(true)} onCreate={() => { setReminderEdit(null); setTab('notifications'); setReminderEdit({ id: 'new', homework_id: null, type: 'custom_reminder', title: '', body: '', created_at: new Date().toISOString(), scheduled_at: null, read_at: null }); }} onEditReminder={setReminderEdit} />
-      : tab === 'add' ? <Form key={rev} subjects={subjects} onDone={done} />
+      : tab === 'assignments' ? <All subjects={subjects} onOpen={setOpen} onCreate={() => setHomeworkDate(addDays(1))} rev={rev} />
+      : tab === 'cal' ? <Cal onOpen={setOpen} onCreateHomework={setHomeworkDate} onCreateEvent={date => { setEventDate(date); setEventCreate(true); }} isAdmin={g.role === 'admin'} rev={rev} />
+      : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} userId={String(me.user.id)} isAdmin={g.role === 'admin'} onCreateEvent={() => { setEventDate(addDays(0)); setEventCreate(true); }} onCreate={() => { setReminderEdit(null); setTab('notifications'); setReminderEdit({ id: 'new', homework_id: null, type: 'custom_reminder', title: '', body: '', created_at: new Date().toISOString(), scheduled_at: null, read_at: null }); }} onEditReminder={setReminderEdit} />
+      
       : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} onPick={pick} onAdd={() => setAdding(true)}
           onProfileChange={u => setMe(prev => prev ? { ...prev, user: u } : prev)}
           onGroupChange={next => { setG(next); setMe(prev => prev ? { ...prev, groups: prev.groups.map(x => x.id === next.id ? next : x) } : prev); }} />}
     <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-      <div className="mx-auto grid max-w-xl grid-cols-5 items-center py-1.5">
-        {NAV.map(([t, l, ic]) => t === 'add'
-          ? <button key={t} onClick={() => go(t)} aria-label={l} className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accent text-white shadow-lg shadow-accent/30 active:scale-95"><Ico>{ic}</Ico></button>
-          : <button key={t} onClick={() => go(t)} aria-label={l} className={`flex flex-col items-center gap-0.5 py-1.5 ${tab === t && !open ? 'text-accent' : 'text-muted'}`}>
-              <span className="relative"><Ico>{ic}</Ico>{t === "notifications" && unread > 0 && <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] text-white">{unread > 9 ? "9+" : unread}</span>}</span><span className="hidden text-[10px] min-[380px]:block">{l}</span></button>)}
+      <div className="mx-auto grid max-w-xl grid-cols-4 items-center py-1.5">
+        {NAV.map(([t, l, ic]) => <button key={t} onClick={() => go(t)} aria-label={l} className={`flex flex-col items-center gap-0.5 py-1.5 ${tab === t && !open ? 'text-accent' : 'text-muted'}`}>
+          <span className="relative"><Ico>{ic}</Ico>{t === "notifications" && unread > 0 && <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] text-white">{unread > 9 ? "9+" : unread}</span>}</span><span className="hidden text-[10px] min-[380px]:block">{l}</span></button>)}
       </div></nav>
   </div>;
 }
