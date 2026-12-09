@@ -798,7 +798,17 @@ async function botHandleCommand(message) {
   const requestedGroup = match[2];
   try {
     if (command === 'start') {
-      await telegramReply(chatId, 'Привет! Я бот студенческого дневника МИСИС 👋\n\nПокажу расписание и ближайшие задания. Открой приложение и вступи в группу, затем возвращайся сюда.\n\nКоманды — /help.');
+      await telegramCall('sendMessage', {
+        chat_id: chatId,
+        text: 'Привет! 👋 Я бот Дневника ДЗ — твой помощник по учёбе.\n\nЗдесь можно быстро посмотреть расписание на сегодня и завтра, узнать план на неделю и не забыть про домашние задания.\n\nЧтобы начать, открой дневник кнопкой ниже. Войди в приложение и выбери свою учебную группу. А команды бота всегда можно посмотреть через /help.',
+        reply_markup: {
+          inline_keyboard: [[{
+            text: '📚 Использовать дневник',
+            web_app: { url: 'https://bro67.onrender.com' }
+          }]]
+        },
+        disable_web_page_preview: true
+      });
       return;
     }
     if (command === 'help') {
