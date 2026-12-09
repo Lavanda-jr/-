@@ -54,3 +54,13 @@ ALTER TABLE homework ADD COLUMN IF NOT EXISTS group_id INT REFERENCES groups(id)
 ALTER TABLE subjects DROP CONSTRAINT IF EXISTS subjects_name_key;
 CREATE UNIQUE INDEX IF NOT EXISTS subjects_group_name ON subjects(group_id, name);
 CREATE INDEX IF NOT EXISTS homework_group_due ON homework(group_id, due_date);
+
+
+-- Личный статус выполнения задания для каждого участника группы.
+CREATE TABLE IF NOT EXISTS homework_progress (
+  homework_id INT NOT NULL REFERENCES homework(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('in_progress', 'done')),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (homework_id, user_id)
+);
