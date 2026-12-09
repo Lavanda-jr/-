@@ -643,7 +643,7 @@ async function deliverDueReminders() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             chat_id: String(reminder.user_id),
-            text: `🔔 Напоминание группы «${reminder.group_name}»\\n\\n${reminder.title}${reminder.body ? '\\n\\n' + reminder.body : ''}`
+            text: `🔔 Напоминание группы «${reminder.group_name}»\n\n${reminder.title}${reminder.body ? '\n\n' + reminder.body : ''}`
           })
         });
         const payload = await response.json().catch(() => ({}));
@@ -659,9 +659,9 @@ async function deliverDueReminders() {
         `UPDATE notifications
          SET telegram_sent_at=CASE WHEN $2 THEN now() ELSE telegram_sent_at END,
              telegram_attempts=$3,
-             telegram_last_error=$5
+             telegram_last_error=$4
          WHERE id=$1`,
-        [reminder.id, sent, terminal ? 8 : attempts, terminal, sent ? null : errorText.slice(0, 500)]
+        [reminder.id, sent, terminal ? 8 : attempts, sent ? null : errorText.slice(0, 500)]
       );
     }
     await client.query('COMMIT');
