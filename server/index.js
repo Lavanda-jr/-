@@ -408,6 +408,41 @@ app.get('/api/schedule/current', wrap(async (req, res) => {
     'SELECT schedule_institute, schedule_group, schedule_source, schedule_synced_at FROM groups WHERE id=$1',
     [req.gid]
   );
+  // Update already-linked groups when a newer bundled MISIS file ships with the deployment.
+  if (group?.schedule_institute && group?.schedule_group) {
+    try {
+      const parsed = await importGroupSchedule(pool, group.schedule_institute, group.schedule_group);
+      const catalogVersion = parsed.catalog_generated_at ? new Date(parsed.catalog_generated_at).getTime() : 0;
+      const savedVersion = group.schedule_synced_at ? new Date(group.schedule_synced_at).getTime() : 0;
+      if (catalogVersion > savedVersion) {
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          for (const name of parsed.subjects) {
+            await client.query(
+              'INSERT INTO subjects (name, created_by, group_id) VALUES ($1,$2,$3) ON CONFLICT (group_id, name) DO NOTHING',
+              [name, req.user.id, req.gid]
+            );
+          }
+          await client.query('DELETE FROM schedule_lessons WHERE group_id=$1', [req.gid]);
+          for (const lesson of parsed.lessons) {
+            await client.query(
+              'INSERT INTO schedule_lessons (group_id, weekday, time_label, subject, teacher, room, source_sheet, source_row) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+              [req.gid, lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room, lesson.source_sheet, lesson.source_row]
+            );
+          }
+          await client.query('UPDATE groups SET schedule_source=$1,schedule_synced_at=$2 WHERE id=$3', [parsed.source, parsed.catalog_generated_at, req.gid]);
+          await client.query('COMMIT');
+          group.schedule_synced_at = parsed.catalog_generated_at;
+        } catch (error) {
+          await client.query('ROLLBACK');
+          throw error;
+        } finally { client.release(); }
+      }
+    } catch (error) {
+      console.error('[schedule] Could not refresh linked group ' + group.schedule_group + ':', error?.message || error);
+    }
+  }
   const { rows: lessons } = await pool.query(
     'SELECT id, weekday, time_label, subject, teacher, room FROM schedule_lessons WHERE group_id=$1 ORDER BY weekday, time_label, subject',
     [req.gid]
