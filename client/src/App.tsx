@@ -780,6 +780,7 @@ export default function App() {
     return () => { document.removeEventListener('focusin', onFocus); document.removeEventListener('focusout', onBlur); };
   }, []);
 
+  const openHomework = useCallback((h: HW) => { const active = document.activeElement; if (active instanceof HTMLElement) active.blur(); setKeyboardOpen(false); setOpen(h); }, []);
   const updateUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { if (g) api<{ items: NotificationItem[]; unread: number }>('/notifications').then(r => setUnread(r.unread)).catch(() => {}); }, [g, rev]);
   const back = useCallback(() => { if (adding) setAdding(false); else if (homeworkDate) setHomeworkDate(null); else if (eventCreate) { setEventCreate(false); setEventDate(null); } else if (reminderEdit) setReminderEdit(null); else if (edit) setEdit(false); else setOpen(null); }, [adding, homeworkDate, eventCreate, reminderEdit, edit]);
@@ -797,12 +798,12 @@ export default function App() {
   const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setEventCreate(false); setEventDate(null); setHomeworkDate(null); setTab(t); };
 
   return <div className="mx-auto min-h-[100dvh] max-w-xl px-4 pb-32 pt-[max(1.5rem,env(safe-area-inset-top))]">
-    {keyboardOpen && <button type="button" onClick={() => { const active = document.activeElement; if (active instanceof HTMLElement) active.blur(); }} className="fixed right-4 top-[max(0.75rem,env(safe-area-inset-top))] z-50 rounded-full border border-line bg-card px-4 py-2 text-sm font-medium shadow-lg">Готово</button>}
+    {keyboardOpen && <button type="button" onPointerDown={e => e.preventDefault()} onClick={() => { const active = document.activeElement; if (active instanceof HTMLElement) active.blur(); setKeyboardOpen(false); }} className="fixed right-4 top-[max(0.75rem,env(safe-area-inset-top))] z-50 rounded-full border border-line bg-card px-4 py-2 text-sm font-medium shadow-lg">Готово</button>}
     {eventCreate ? <EventForm key={eventDate ?? 'event'} initialDate={eventDate} onDone={reminderDone} onCancel={() => { setEventCreate(false); setEventDate(null); }} /> : homeworkDate ? <Form key={homeworkDate + (homeworkSubject ?? '')} subjects={subjects} defaultDate={homeworkDate} presetSubject={homeworkSubject ?? undefined} onDone={done} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} isAdmin={g.role === 'admin'} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
       : open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
       : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
-      : tab === 'assignments' ? <All subjects={subjects} groupId={g.id} onOpen={setOpen} onCreate={() => { setHomeworkSubject(null); setHomeworkDate(addDays(1)); }} rev={rev} />
-      : tab === 'cal' ? <Cal subjects={subjects} onOpen={setOpen} onCreateHomework={d => { setHomeworkSubject(null); setHomeworkDate(d); }} onLessonHomework={(d, subj) => { setHomeworkSubject(subj); setHomeworkDate(d); }} onCreateEvent={date => { setEventDate(date); setEventCreate(true); }} isAdmin={g.role === 'admin'} rev={rev} />
+      : tab === 'assignments' ? <All subjects={subjects} groupId={g.id} onOpen={openHomework} onCreate={() => { setHomeworkSubject(null); setHomeworkDate(addDays(1)); }} rev={rev} />
+      : tab === 'cal' ? <Cal subjects={subjects} onOpen={openHomework} onCreateHomework={d => { setHomeworkSubject(null); setHomeworkDate(d); }} onLessonHomework={(d, subj) => { setHomeworkSubject(subj); setHomeworkDate(d); }} onCreateEvent={date => { setEventDate(date); setEventCreate(true); }} isAdmin={g.role === 'admin'} rev={rev} />
       : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} userId={String(me.user.id)} isAdmin={g.role === 'admin'} onCreateEvent={() => { setEventDate(addDays(0)); setEventCreate(true); }} onCreate={() => { setReminderEdit(null); setTab('notifications'); setReminderEdit({ id: 'new', homework_id: null, type: 'custom_reminder', title: '', body: '', created_at: new Date().toISOString(), scheduled_at: null, read_at: null }); }} onEditReminder={setReminderEdit} />
       
       : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} subjects={subjects} onDeleteSubject={id => setSubjects(prev => prev.filter(s => s.id !== id))} onDeleteGroup={() => { const remaining = me.groups.filter(x => x.id !== g.id); setMe({ ...me, groups: remaining }); setUnread(0); if (remaining.length) pick(remaining[0]); else { gid = 0; try { localStorage.removeItem('gid'); } catch {} setG(null); setSubjects([]); setOpen(null); setAdding(false); setTab('assignments'); } }} onPick={pick} onAdd={() => setAdding(true)}
