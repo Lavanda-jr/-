@@ -108,6 +108,14 @@ app.get('/api/me', wrap(async (req, res) => {
     'SELECT g.id, g.name, m.role FROM memberships m JOIN groups g ON g.id=m.group_id WHERE m.user_id=$1 ORDER BY g.id', [req.user.id]);
   res.json({ user: req.user, groups: rows, bot: process.env.BOT_USERNAME || null });
 }));
+app.patch('/api/me/profile', wrap(async (req, res) => {
+  const { display_name } = z.object({ display_name: z.string().trim().max(40).nullable() }).parse(req.body);
+  const { rows } = await pool.query(
+    'UPDATE users SET display_name=$1 WHERE id=$2 RETURNING id, first_name, last_name, username, display_name, role, is_active',
+    [display_name || null, req.user.id]
+  );
+  res.json(rows[0]);
+}));
 
 app.post('/api/groups', wrap(async (req, res) => {
   const { name } = z.object({ name: z.string().trim().min(2, 'Название слишком короткое').max(60) }).parse(req.body);
@@ -152,11 +160,12 @@ app.use('/api', inGroup);
 app.get('/api/notifications', wrap(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, homework_id, type, title, body, created_at, scheduled_at, read_at
-     FROM notifications WHERE user_id=$1 AND group_id=$2 AND (scheduled_at IS NULL OR scheduled_at <= now())
-     ORDER BY created_at DESC LIMIT 100`,
+     FROM notifications WHERE user_id=$1 AND group_id=$2
+     ORDER BY COALESCE(scheduled_at, created_at) DESC LIMIT 200`,
     [req.user.id, req.gid]
   );
-  const unread = rows.reduce((n, item) => n + (item.read_at ? 0 : 1), 0);
+  // Future reminders remain visible, but do not count as unread until their time arrives.
+  const unread = rows.reduce((n, item) => n + (!item.read_at && (!item.scheduled_at || new Date(item.scheduled_at) <= new Date()) ? 1 : 0), 0);
   res.json({ items: rows, unread });
 }));
 
@@ -179,8 +188,37 @@ app.post('/api/reminders', wrap(async (req, res) => {
   res.status(201).json(rows[0]);
 }));
 app.patch('/api/notifications/read-all', wrap(async (req, res) => {
-  await pool.query('UPDATE notifications SET read_at=now() WHERE user_id=$1 AND group_id=$2 AND read_at IS NULL', [req.user.id, req.gid]);
+  await pool.query('UPDATE notifications SET read_at=now() WHERE user_id=$1 AND group_id=$2 AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())', [req.user.id, req.gid]);
   res.json({ ok: true });
+}));
+app.put('/api/reminders/:id', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное напоминание' });
+  const data = z.object({
+    title: z.string().trim().min(1).max(120),
+    body: z.string().trim().max(1000).default(''),
+    scheduled_at: z.string().datetime({ offset: true })
+  }).parse(req.body);
+  const scheduled = new Date(data.scheduled_at);
+  if (!Number.isFinite(scheduled.getTime())) return res.status(400).json({ error: 'Некорректное время' });
+  const { rows } = await pool.query(
+    `UPDATE notifications SET title=$1, body=$2, scheduled_at=$3, read_at=CASE WHEN $3 > now() THEN NULL ELSE read_at END
+     WHERE id=$4 AND user_id=$5 AND group_id=$6 AND type='custom_reminder'
+     RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
+    [data.title, data.body, scheduled, id, req.user.id, req.gid]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Напоминание не найдено' });
+  res.json(rows[0]);
+}));
+app.delete('/api/reminders/:id', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное напоминание' });
+  const result = await pool.query(
+    "DELETE FROM notifications WHERE id=$1 AND user_id=$2 AND group_id=$3 AND type='custom_reminder'",
+    [id, req.user.id, req.gid]
+  );
+  if (!result.rowCount) return res.status(404).json({ error: 'Напоминание не найдено' });
+  res.status(204).end();
 }));
 app.patch('/api/notifications/:id/read', wrap(async (req, res) => {
   const id = Number(req.params.id);
@@ -304,6 +342,11 @@ app.delete('/api/homework/:id', wrap(async (req, res) => {
 }));
 
 // ---- Управление группой (только админ группы) ----
+app.patch('/api/groups/current', adminOnly, wrap(async (req, res) => {
+  const { name } = z.object({ name: z.string().trim().min(2, 'Название слишком короткое').max(60) }).parse(req.body);
+  const { rows } = await pool.query('UPDATE groups SET name=$1 WHERE id=$2 RETURNING id, name', [name, req.gid]);
+  res.json(rows[0]);
+}));
 app.get('/api/invite', adminOnly, wrap(async (req, res) =>
   res.json({ code: (await pool.query('SELECT invite_code FROM groups WHERE id=$1', [req.gid])).rows[0].invite_code })));
 app.post('/api/invite', adminOnly, wrap(async (req, res) => {
