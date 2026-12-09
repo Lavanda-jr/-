@@ -8,7 +8,7 @@ import pg from 'pg';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { getScheduleCatalog, importGroupSchedule } from './schedule.js';
+import { getScheduleCatalog, importGroupSchedule, refreshScheduleCatalog } from './schedule.js';
 pg.types.setTypeParser(1082, v => v); // DATE как строка YYYY-MM-DD
 
 const { BOT_TOKEN, DATABASE_URL, PORT = 3000 } = process.env;
@@ -167,7 +167,7 @@ app.get('/api/notifications', wrap(async (req, res) => {
     [req.user.id, req.gid]
   );
   // Future reminders remain visible, but do not count as unread until their time arrives.
-  const unread = rows.reduce((n, item) => n + (!item.read_at && (!item.scheduled_at || new Date(item.scheduled_at) <= new Date()) ? 1 : 0), 0);
+  const unread = rows.reduce((n, item) => n + (!item.read_at && (item.type !== 'custom_reminder' || !item.scheduled_at || new Date(item.scheduled_at) <= new Date()) ? 1 : 0), 0);
   res.json({ items: rows, unread });
 }));
 
@@ -201,24 +201,43 @@ app.post('/api/reminders', wrap(async (req, res) => {
   }
   res.status(201).json(rows[0]);
 }));
+app.get('/api/events', wrap(async (req, res) => {
+  const query = z.object({
+    from: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+    to: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/)
+  }).parse(req.query);
+  const { rows } = await pool.query(
+    `SELECT id, title, body, scheduled_at, created_at, read_at
+     FROM notifications
+     WHERE group_id=$1 AND user_id=$2 AND type='group_event'
+       AND scheduled_at >= $3::date
+       AND scheduled_at < ($4::date + interval '1 day')
+     ORDER BY scheduled_at, id`,
+    [req.gid, req.user.id, query.from, query.to]
+  );
+  res.json(rows);
+}));
 app.post('/api/events', adminOnly, wrap(async (req, res) => {
   const data = z.object({
     title: z.string().trim().min(1).max(120),
-    body: z.string().trim().max(2000).default('')
+    body: z.string().trim().max(2000).default(''),
+    scheduled_at: z.string().datetime({ offset: true })
   }).parse(req.body);
+  const scheduled = new Date(data.scheduled_at);
+  if (!Number.isFinite(scheduled.getTime())) return res.status(400).json({ error: 'Укажи корректную дату и время события' });
   const broadcastId = crypto.randomUUID();
   const { rows } = await pool.query(
-    `INSERT INTO notifications (group_id, user_id, created_by, broadcast_id, type, title, body)
-     SELECT $1, m.user_id, $2, $3, 'group_event', $4, $5
+    `INSERT INTO notifications (group_id, user_id, created_by, broadcast_id, type, title, body, scheduled_at)
+     SELECT $1, m.user_id, $2, $3, 'group_event', $4, $5, $6
      FROM memberships m WHERE m.group_id=$1
-     RETURNING id, type, title, body, created_at, read_at`,
-    [req.gid, req.user.id, broadcastId, data.title, data.body]
+     RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
+    [req.gid, req.user.id, broadcastId, data.title, data.body, scheduled]
   );
-  res.status(201).json({ created: rows.length });
+  res.status(201).json({ created: rows.length, scheduled_at: scheduled.toISOString() });
 }));
 
 app.patch('/api/notifications/read-all', wrap(async (req, res) => {
-  await pool.query(`UPDATE notifications SET read_at=now() WHERE user_id=$1 AND (group_id=$2 OR (type='custom_reminder' AND created_by=user_id AND broadcast_id IS NULL)) AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())`, [req.user.id, req.gid]);
+  await pool.query(`UPDATE notifications SET read_at=now() WHERE user_id=$1 AND (group_id=$2 OR (type='custom_reminder' AND created_by=user_id AND broadcast_id IS NULL)) AND read_at IS NULL AND (type <> 'custom_reminder' OR scheduled_at IS NULL OR scheduled_at <= now())`, [req.user.id, req.gid]);
   res.json({ ok: true });
 }));
 app.put('/api/reminders/:id', wrap(async (req, res) => {
@@ -253,7 +272,7 @@ app.delete('/api/reminders/:id', wrap(async (req, res) => {
 app.patch('/api/notifications/:id/read', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное уведомление' });
-  const result = await pool.query(`UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2 AND (group_id=$3 OR (type='custom_reminder' AND created_by=$2 AND broadcast_id IS NULL)) AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())`, [id, req.user.id, req.gid]);
+  const result = await pool.query(`UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2 AND (group_id=$3 OR (type='custom_reminder' AND created_by=$2 AND broadcast_id IS NULL)) AND read_at IS NULL AND (type <> 'custom_reminder' OR scheduled_at IS NULL OR scheduled_at <= now())`, [id, req.user.id, req.gid]);
   res.json({ ok: true, changed: result.rowCount > 0 });
 }));
 async function notifyGroup({ groupId, actorId, homeworkId, type, title, body }) {
@@ -378,8 +397,11 @@ app.patch('/api/groups/current', adminOnly, wrap(async (req, res) => {
   res.json(rows[0]);
 }));
 app.get('/api/schedule/catalog', wrap(async (_req, res) => {
-  const institutes = await getScheduleCatalog();
-  res.json({ institutes });
+  res.json(await getScheduleCatalog(pool));
+}));
+app.post('/api/schedule/refresh', adminOnly, wrap(async (_req, res) => {
+  void refreshScheduleCatalog(pool).catch(error => console.error('Schedule catalog refresh failed:', error));
+  res.status(202).json({ ok: true, message: 'Обновление расписания запущено' });
 }));
 app.get('/api/schedule/current', wrap(async (req, res) => {
   const { rows: [group] } = await pool.query(
@@ -399,7 +421,7 @@ app.post('/api/schedule/import', adminOnly, wrap(async (req, res) => {
   }).parse(req.body);
   let parsed;
   try {
-    parsed = await importGroupSchedule(data.institute, data.group);
+    parsed = await importGroupSchedule(pool, data.institute, data.group);
   } catch (error) {
     return res.status(422).json({ error: error.message || 'Не удалось разобрать расписание' });
   }
@@ -462,4 +484,11 @@ app.use('/api', (err, _req, res, _next) => {
 
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../client/dist');
 if (fs.existsSync(dist)) { app.use(express.static(dist)); app.get('*', (_q, r) => r.sendFile(path.join(dist, 'index.html'))); }
-app.listen(PORT, () => console.log(`Сервер: http://localhost:${PORT}`));
+app.listen(PORT, () => {
+  console.log(`Сервер: http://localhost:${PORT}`);
+  // Refresh in the background; the app always serves the last successfully parsed DB snapshot.
+  const warmup = setTimeout(() => refreshScheduleCatalog(pool).catch(error => console.error('Schedule warmup failed:', error)), 3000);
+  warmup.unref?.();
+  const refreshTimer = setInterval(() => refreshScheduleCatalog(pool).catch(error => console.error('Schedule refresh failed:', error)), 6 * 60 * 60 * 1000);
+  refreshTimer.unref?.();
+});
