@@ -97,6 +97,25 @@ async function resolveSubject(d, req) {
   return rows[0].id;
 }
 
+async function syncScheduleSubjects(client, groupId, userId, names) {
+  const subjects = [...new Set((names ?? []).map(name => String(name ?? '').trim()).filter(Boolean))];
+  await client.query(
+    `DELETE FROM subjects s
+     WHERE s.group_id=$1 AND s.source='schedule'
+       AND NOT (s.name = ANY($2::text[]))
+       AND NOT EXISTS (SELECT 1 FROM homework h WHERE h.subject_id=s.id)`,
+    [groupId, subjects]
+  );
+  if (subjects.length) {
+    await client.query(
+      `INSERT INTO subjects (name, created_by, group_id, source)
+       SELECT name, $2, $3, 'schedule' FROM unnest($1::text[]) AS name
+       ON CONFLICT (group_id, name) DO NOTHING`,
+      [subjects, userId, groupId]
+    );
+  }
+}
+
 const app = express();
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false, frameguard: false }));
@@ -310,7 +329,7 @@ async function notifyGroup({ groupId, actorId, homeworkId, type, title, body }) 
 }
 
 app.get('/api/subjects', wrap(async (req, res) =>
-  res.json((await pool.query(`SELECT s.id, s.name FROM subjects s WHERE s.group_id=$1 AND (s.source='manual' OR EXISTS (SELECT 1 FROM homework h WHERE h.subject_id=s.id)) ORDER BY s.name`, [req.gid])).rows)));
+  res.json((await pool.query('SELECT id, name FROM subjects WHERE group_id=$1 ORDER BY name', [req.gid])).rows)));
 
 const SELECT = `SELECT h.*, s.name AS subject_name, COALESCE(u.display_name, u.first_name) AS author
   FROM homework h JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by`;
@@ -443,14 +462,7 @@ app.get('/api/schedule/current', wrap(async (req, res) => {
         const client = await pool.connect();
         try {
           await client.query('BEGIN');
-          await client.query(
-            "UPDATE subjects SET source='schedule' WHERE group_id=$1 AND name = ANY($2::text[])",
-            [req.gid, parsed.subjects]
-          );
-          await client.query(
-            "DELETE FROM subjects s WHERE s.group_id=$1 AND s.source='schedule' AND NOT EXISTS (SELECT 1 FROM homework h WHERE h.subject_id=s.id)",
-            [req.gid]
-          );
+          await syncScheduleSubjects(client, req.gid, req.user.id, parsed.subjects);
           await client.query('DELETE FROM schedule_lessons WHERE group_id=$1', [req.gid]);
           for (const lesson of parsed.lessons) {
             await client.query(
@@ -490,14 +502,7 @@ app.post('/api/schedule/import', adminOnly, wrap(async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query(
-      "UPDATE subjects SET source='schedule' WHERE group_id=$1 AND name = ANY($2::text[])",
-      [req.gid, parsed.subjects]
-    );
-    await client.query(
-      "DELETE FROM subjects s WHERE s.group_id=$1 AND s.source='schedule' AND NOT EXISTS (SELECT 1 FROM homework h WHERE h.subject_id=s.id)",
-      [req.gid]
-    );
+    await syncScheduleSubjects(client, req.gid, req.user.id, parsed.subjects);
     await client.query('DELETE FROM schedule_lessons WHERE group_id=$1', [req.gid]);
     for (const lesson of parsed.lessons) {
       await client.query(

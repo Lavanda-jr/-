@@ -57,15 +57,20 @@ function List({ items, onOpen }: { items: HW[]; onOpen: (h: HW) => void }) {
     </section>))}</div>;
 }
 
-function All({ subjects, onOpen, onCreate, rev }: { subjects: Subject[]; onOpen: (h: HW) => void; onCreate: () => void; rev: number }) {
+const primaryActionClass = 'shrink-0 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-accent/30 active:scale-95';
+
+function All({ subjects, groupId, onOpen, onCreate, rev }: { subjects: Subject[]; groupId: number; onOpen: (h: HW) => void; onCreate: () => void; rev: number }) {
   const [q, setQ] = useState(''), [sub, setSub] = useState(0), [from, setFrom] = useState(addDays(0)), [items, setItems] = useState<HW[]>([]);
+  useEffect(() => { setSub(0); }, [groupId]);
   useEffect(() => {
+    let active = true;
+    setItems([]);
     const p = new URLSearchParams(); if (q) p.set('q', q); if (sub) p.set('subject', String(sub)); if (from) p.set('from', from);
-    const t = setTimeout(() => api<HW[]>('/homework?' + p).then(setItems).catch(() => {}), 250);
-    return () => clearTimeout(t);
-  }, [q, sub, from, rev]);
+    const t = setTimeout(() => api<HW[]>('/homework?' + p).then(result => { if (active) setItems(result); }).catch(() => {}), 250);
+    return () => { active = false; clearTimeout(t); };
+  }, [q, sub, from, rev, groupId]);
   return <div>
-    <div className="mb-4 flex items-center justify-between gap-3"><h1 className="text-3xl font-semibold tracking-tight">Все задания</h1><button onClick={onCreate} className="shrink-0 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-accent/30 active:scale-95">＋ Задание</button></div>
+    <div className="mb-4 flex items-center justify-between gap-3"><h1 className="text-3xl font-semibold tracking-tight">Все задания</h1><button onClick={onCreate} className={primaryActionClass}>＋ Задание</button></div>
     <input value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск" className="mb-3 w-full rounded-xl border border-line bg-card px-4 py-2.5 outline-none focus:border-accent" />
     <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1">
       {[{ id: 0, name: 'Все' }, ...subjects].map(s => (
@@ -88,7 +93,11 @@ function Form({ subjects, initial, defaultDate, presetSubject, onDone }: { subje
   const [link, setLink] = useState(initial?.link ?? ''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
 
   useEffect(() => { setAvailableSubjects(subjects); }, [subjects]);
-  useEffect(() => { api<Subject[]>('/subjects').then(setAvailableSubjects).catch(() => {}); }, []);
+  useEffect(() => {
+    let active = true;
+    api<Subject[]>('/subjects').then(result => { if (active) setAvailableSubjects(result); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const submit = async () => {
     if (busy) return;
@@ -408,7 +417,7 @@ function Cal({ onOpen, onCreateHomework, onLessonHomework, onCreateEvent, isAdmi
           </span>
         </button>))}</div>
       <div className="mt-6">
-        <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">{selectedDate.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><button onClick={() => onCreateHomework(sel)} className="rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-accent/30 active:scale-95">＋ ДЗ</button></div>
+        <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">{selectedDate.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><button onClick={() => onCreateHomework(sel)} className={primaryActionClass}>＋ ДЗ</button></div>
         {schedule?.schedule_group && <div className="mb-3 space-y-2">
           <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
             <span className="px-2 text-xs font-medium text-muted">{weekType === 'upper' ? 'Верхняя неделя' : 'Нижняя неделя'}</span>
@@ -647,7 +656,7 @@ export default function App() {
 
   const pick = (x: Group) => {
     gid = x.id; try { localStorage.setItem('gid', String(x.id)); } catch {}
-    setG(x); setOpen(null); setEdit(false); setAdding(false); setReminderEdit(null); setEventCreate(false); setEventDate(null); setHomeworkDate(null); setTab('assignments'); setRev(r => r + 1);
+    setG(x); setSubjects([]); setOpen(null); setEdit(false); setAdding(false); setReminderEdit(null); setEventCreate(false); setEventDate(null); setHomeworkDate(null); setTab('assignments'); setRev(r => r + 1);
   };
   useEffect(() => {
     tg?.ready(); tg?.expand();
@@ -661,7 +670,12 @@ export default function App() {
       if (x) pick(x);
     }).catch(e => setFatal(e.message));
   }, []);
-  useEffect(() => { if (g) api<Subject[]>('/subjects').then(setSubjects).catch(() => {}); }, [g, rev]);
+  useEffect(() => {
+    if (!g) return;
+    let active = true;
+    api<Subject[]>('/subjects').then(result => { if (active) setSubjects(result); }).catch(() => {});
+    return () => { active = false; };
+  }, [g?.id, rev]);
 
   const updateUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { if (g) api<{ items: NotificationItem[]; unread: number }>('/notifications').then(r => setUnread(r.unread)).catch(() => {}); }, [g, rev]);
@@ -683,7 +697,7 @@ export default function App() {
     {eventCreate ? <EventForm key={eventDate ?? 'event'} initialDate={eventDate} onDone={reminderDone} onCancel={() => { setEventCreate(false); setEventDate(null); }} /> : homeworkDate ? <Form key={homeworkDate + (homeworkSubject ?? '')} subjects={subjects} defaultDate={homeworkDate} presetSubject={homeworkSubject ?? undefined} onDone={done} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} isAdmin={g.role === 'admin'} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
       : open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
       : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
-      : tab === 'assignments' ? <All subjects={subjects} onOpen={setOpen} onCreate={() => { setHomeworkSubject(null); setHomeworkDate(addDays(1)); }} rev={rev} />
+      : tab === 'assignments' ? <All subjects={subjects} groupId={g.id} onOpen={setOpen} onCreate={() => { setHomeworkSubject(null); setHomeworkDate(addDays(1)); }} rev={rev} />
       : tab === 'cal' ? <Cal onOpen={setOpen} onCreateHomework={d => { setHomeworkSubject(null); setHomeworkDate(d); }} onLessonHomework={(d, subj) => { setHomeworkSubject(subj); setHomeworkDate(d); }} onCreateEvent={date => { setEventDate(date); setEventCreate(true); }} isAdmin={g.role === 'admin'} rev={rev} />
       : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} userId={String(me.user.id)} isAdmin={g.role === 'admin'} onCreateEvent={() => { setEventDate(addDays(0)); setEventCreate(true); }} onCreate={() => { setReminderEdit(null); setTab('notifications'); setReminderEdit({ id: 'new', homework_id: null, type: 'custom_reminder', title: '', body: '', created_at: new Date().toISOString(), scheduled_at: null, read_at: null }); }} onEditReminder={setReminderEdit} />
       
