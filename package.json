@@ -1,0 +1,8 @@
+{
+  "name": "homework-app", "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "npm --prefix client install --include=dev && npm --prefix client run build && npm --prefix server install",
+    "start": "npm --prefix server run migrate && npm --prefix server start"
+  }
+}
