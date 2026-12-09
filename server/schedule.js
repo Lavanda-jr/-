@@ -71,7 +71,7 @@ export function extractGroupSubjects(book, group) {
   const names = new Set();
   const lessons = [];
   const addSubject = value => {
-    const clean = norm(value).replace(/\s*[([]?(?:лекция|практика|семинар|лаб(?:ораторная)?)[)\]]?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+    const clean = norm(value).replace(/\s*[([]?\s*(?:лекционн(?:ые|ая|ое)|лекция|практическ(?:ие|ая|ое)|практика|семинар(?:ы|ские)?|лабораторн(?:ые|ая|ое)|лабораторная работа)\s*[)\]]?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
     if (clean.length >= 3 && clean.length <= 180 && !DAY.test(clean) && !TIME.test(clean) && !isGroup(clean)) names.add(clean);
     return clean;
   };
@@ -86,11 +86,14 @@ export function extractGroupSubjects(book, group) {
       const timeCol = header.findIndex(x => /^(время|время занятий|пара)$/i.test(x));
       const teacherCol = header.findIndex(x => /^(преподаватель|фио преподавателя)$/i.test(x));
       const roomCol = header.findIndex(x => /^(аудитория|ауд\.?|кабинет|корпус)$/i.test(x));
+      let carriedDay = '';
       for (let ri = headerRow + 1; ri < rows.length; ri++) {
         const row = rows[ri] ?? [];
+        const dayCell = dayCol >= 0 ? norm(row[dayCol]) : norm(row.find(x => DAY.test(norm(x))) ?? '');
+        if (DAY.test(dayCell)) carriedDay = dayCell;
         const subject = addSubject(row[subjectCol]);
         if (subject.length < 3) continue;
-        const day = dayCol >= 0 ? norm(row[dayCol]) : norm(row.find(x => DAY.test(norm(x))) ?? '');
+        const day = carriedDay;
         const time = timeCol >= 0 ? norm(row[timeCol]) : norm(row.find(x => TIME.test(norm(x))) ?? '');
         const teacher = teacherCol >= 0 ? norm(row[teacherCol]) : '';
         const room = roomCol >= 0 ? norm(row[roomCol]) : norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
@@ -112,9 +115,12 @@ export function extractGroupSubjects(book, group) {
     if (!groupColumns.length && !sheetIsGroup) continue;
     if (sheetIsGroup && !groupColumns.length) {
       // Group-specific sheets often have no group header; inspect rows but avoid obvious metadata cells.
+      let carriedDay = '';
       for (let ri = 0; ri < rows.length; ri++) {
         const row = rows[ri] ?? [];
-        const day = norm(row.find(x => DAY.test(norm(x))) ?? '');
+        const dayCell = norm(row.find(x => DAY.test(norm(x))) ?? '');
+        if (DAY.test(dayCell)) carriedDay = dayCell;
+        const day = carriedDay;
         const time = norm(row.find(x => TIME.test(norm(x))) ?? '');
         const room = norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
         const candidates = row.map((value, ci) => ({ value: norm(value), ci })).filter(x =>
@@ -129,8 +135,11 @@ export function extractGroupSubjects(book, group) {
       }
       continue;
     }
+    let carriedDay = '';
     for (let ri = groupRow + 1; ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
+      const dayCell = norm(row.find(x => DAY.test(norm(x))) ?? '');
+      if (DAY.test(dayCell)) carriedDay = dayCell;
       for (const ci of groupColumns) {
         const cellLines = String(row[ci] ?? '').split(/\r?\n/).map(norm).filter(Boolean);
         const raw = cellLines[0] ?? norm(row[ci]);
@@ -139,7 +148,7 @@ export function extractGroupSubjects(book, group) {
         if (TIME.test(raw) || /^\d{1,2}[.:]\d{2}$/.test(raw) || /^\d{1,2}\.\d{1,2}(?:\.\d{2,4})?$/.test(raw)) continue;
         const subject = addSubject(raw);
         if (subject.length < 3) continue;
-        const day = norm(row.find(x => DAY.test(norm(x))) ?? '');
+        const day = carriedDay;
         const time = norm(row.find(x => TIME.test(norm(x))) ?? '');
         const room = norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
         if (day || time) lessons.push({
