@@ -189,7 +189,7 @@ app.post('/api/reminders', wrap(async (req, res) => {
   res.status(201).json(rows[0]);
 }));
 app.patch('/api/notifications/read-all', wrap(async (req, res) => {
-  await pool.query('UPDATE notifications SET read_at=now() WHERE user_id=$1 AND group_id=$2 AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())', [req.user.id, req.gid]);
+  await pool.query('UPDATE notifications SET read_at=now() WHERE user_id=$1 AND (group_id=$2 OR type='custom_reminder') AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())', [req.user.id, req.gid]);
   res.json({ ok: true });
 }));
 app.put('/api/reminders/:id', wrap(async (req, res) => {
@@ -204,9 +204,9 @@ app.put('/api/reminders/:id', wrap(async (req, res) => {
   if (!Number.isFinite(scheduled.getTime())) return res.status(400).json({ error: 'Некорректное время' });
   const { rows } = await pool.query(
     `UPDATE notifications SET title=$1, body=$2, scheduled_at=$3, read_at=CASE WHEN $3 > now() THEN NULL ELSE read_at END
-     WHERE id=$4 AND user_id=$5 AND group_id=$6 AND type='custom_reminder'
+     WHERE id=$4 AND user_id=$5 AND type='custom_reminder'
      RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
-    [data.title, data.body, scheduled, id, req.user.id, req.gid]
+    [data.title, data.body, scheduled, id, req.user.id]
   );
   if (!rows.length) return res.status(404).json({ error: 'Напоминание не найдено' });
   res.json(rows[0]);
@@ -215,8 +215,8 @@ app.delete('/api/reminders/:id', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное напоминание' });
   const result = await pool.query(
-    "DELETE FROM notifications WHERE id=$1 AND user_id=$2 AND group_id=$3 AND type='custom_reminder'",
-    [id, req.user.id, req.gid]
+    "DELETE FROM notifications WHERE id=$1 AND user_id=$2 AND type='custom_reminder'",
+    [id, req.user.id]
   );
   if (!result.rowCount) return res.status(404).json({ error: 'Напоминание не найдено' });
   res.status(204).end();
@@ -224,7 +224,7 @@ app.delete('/api/reminders/:id', wrap(async (req, res) => {
 app.patch('/api/notifications/:id/read', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное уведомление' });
-  const result = await pool.query('UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2 AND group_id=$3 AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())', [id, req.user.id, req.gid]);
+  const result = await pool.query('UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2 AND (group_id=$3 OR type='custom_reminder') AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())', [id, req.user.id, req.gid]);
   res.json({ ok: true, changed: result.rowCount > 0 });
 }));
 async function notifyGroup({ groupId, actorId, homeworkId, type, title, body }) {
