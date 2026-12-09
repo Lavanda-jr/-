@@ -524,7 +524,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         {dayLessons.length > 0 && <section className="mb-4">
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
           <div className="space-y-2">{dayLessons.map((lesson, i) => <button type="button" key={lesson.id ?? i} onClick={() => onLessonHomework(sel, lesson.subject)} className="block w-full rounded-xl border border-line bg-card px-3 py-3 text-left active:bg-line/60">
-            <div className="text-xs font-medium text-blue-700/85 dark:text-blue-300/85">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>{lesson.lesson_type && <div className="mt-1 text-xs font-medium text-accent">{lesson.lesson_type}</div>}{lesson.subgroup && lesson.subgroup !== 'both' && <div className="mt-1 text-xs text-muted">Подгруппа {lesson.subgroup}</div>}
+            <div className="text-xs font-medium text-accent">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>{lesson.lesson_type && <div className="mt-1 text-xs font-medium text-accent">{lesson.lesson_type}</div>}{lesson.subgroup && lesson.subgroup !== 'both' && <div className="mt-1 text-xs text-muted">Подгруппа {lesson.subgroup}</div>}
             {(lesson.teacher || lesson.room) && <div className="mt-1 text-xs text-muted">{lesson.room}</div>}
           </button>)}</div>
         </section>}
