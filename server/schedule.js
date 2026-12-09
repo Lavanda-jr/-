@@ -85,6 +85,7 @@ export function extractGroupSubjects(book, group) {
         }
         if (cells.length) debugRows.push(`${ri + 1}: ${cells.join(' | ')}`);
       }
+      console.log('[schedule-debug-sheets] ' + JSON.stringify(book.SheetNames));
       console.log('[schedule-debug-columns] ' + JSON.stringify({ targetCols, range: ws['!ref'], minCol, maxCol }));
       console.log('[schedule-debug]\\n' + debugRows.join('\\n'));
     }
