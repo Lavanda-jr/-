@@ -786,17 +786,17 @@ async function botLessonsForDate(groupId, date) {
   ).sort((a, b) => String(a.time_label).localeCompare(String(b.time_label), 'ru', { numeric: true }));
 }
 function botFormatLessons(lessons) {
-  if (!lessons.length) return '🎉 <i>Пар нет — можно выдохнуть!</i>';
+  if (!lessons.length) return '<i>Пар нет.</i>';
   return lessons.map((lesson, index) => {
     const details = [
-      lesson.lesson_type ? '📖 ' + botHtml(lesson.lesson_type) : '',
-      lesson.subgroup && lesson.subgroup !== 'both' ? '👥 ' + botHtml(lesson.subgroup) + ' подгруппа' : '',
-      lesson.room ? '📍 ауд. ' + botHtml(lesson.room) : '',
-      lesson.teacher ? '👤 ' + botHtml(lesson.teacher) : ''
+      lesson.lesson_type ? botHtml(lesson.lesson_type) : '',
+      lesson.subgroup && lesson.subgroup !== 'both' ? 'Подгруппа: ' + botHtml(lesson.subgroup) : '',
+      lesson.room ? 'Аудитория: ' + botHtml(lesson.room) : '',
+      lesson.teacher ? 'Преподаватель: ' + botHtml(lesson.teacher) : ''
     ].filter(Boolean);
-    return '<b>' + (index + 1) + '. ' + botHtml(botTime(lesson.time_label)) + '</b>  <b>' + botHtml(lesson.subject) + '</b>' +
-      (details.length ? '\n   ' + details.join('\n   ') : '');
-  }).join('\n\n──────────────\n\n');
+    return '<b>' + (index + 1) + '. ' + botHtml(botTime(lesson.time_label)) + ' · ' + botHtml(lesson.subject) + '</b>' +
+      (details.length ? '\n' + details.join(' · ') : '');
+  }).join('\n\n────────────────────\n\n');
 }
 async function botHandleCommand(message) {
   const chatId = message.chat?.id;
@@ -810,10 +810,10 @@ async function botHandleCommand(message) {
     if (command === 'start') {
       await telegramCall('sendMessage', {
         chat_id: chatId,
-        text: 'Привет! 👋 Я бот Дневника ДЗ — твой помощник по учёбе.\n\nЗдесь можно быстро посмотреть расписание на сегодня и завтра, узнать план на неделю и не забыть про домашние задания.\n\nЧтобы начать, открой дневник кнопкой ниже. Войди в приложение и выбери свою учебную группу. А команды бота всегда можно посмотреть через /help.',
+        text: 'Привет! Я бот Дневника ДЗ — твой помощник по учёбе.\n\nЗдесь можно быстро посмотреть расписание на сегодня и завтра, узнать план на неделю и не забыть про домашние задания.\n\nЧтобы начать, открой дневник кнопкой ниже. Войди в приложение и выбери свою учебную группу. А команды бота всегда можно посмотреть через /help.',
         reply_markup: {
           inline_keyboard: [[{
-            text: '📚 Использовать дневник',
+            text: 'Использовать дневник',
             web_app: { url: 'https://bro67.onrender.com' }
           }]]
         },
@@ -822,7 +822,7 @@ async function botHandleCommand(message) {
       return;
     }
     if (command === 'help') {
-      await telegramReply(chatId, '📚 Команды дневника\n\n/today — расписание на сегодня\n/tomorrow — расписание на завтра\n/week — расписание на неделю\n/homework — задания на ближайшие 7 дней\n/groups — список твоих групп\n\nЕсли групп несколько, укажи номер после команды: /today 12.\nЧтобы получать личные сообщения от бота, сначала нажми Start в этом чате.');
+      await telegramReply(chatId, 'Команды дневника\n\n/today — расписание на сегодня\n/tomorrow — расписание на завтра\n/week — расписание на неделю\n/homework — задания на ближайшие 7 дней\n/groups — список твоих групп\n\nЕсли групп несколько, укажи номер после команды: /today 12.\nЧтобы получать личные сообщения от бота, сначала нажми Start в этом чате.');
       return;
     }
     if (command === 'groups') {
@@ -848,12 +848,12 @@ async function botHandleCommand(message) {
         [group.id, today.iso, until.iso]
       );
       await telegramReply(chatId, rows.length
-        ? '📝 <b>Задания на ближайшие 7 дней</b>\n👥 ' + botHtml(group.name) + '\n\n' +
+        ? '<b>Задания на ближайшие 7 дней</b>\nГруппа: ' + botHtml(group.name) + '\n\n' +
           rows.map((item, index) =>
             '<b>' + (index + 1) + '. ' + botDateLabel(new Date(item.due_date + 'T00:00:00Z')) + ' · ' + botHtml(item.subject_name) + '</b>\n' +
             botHtml(String(item.description || '').slice(0, 700)) + (item.link ? '\n🔗 ' + botHtml(item.link) : '')
           ).join('\n\n──────────────\n\n')
-        : '🎉 На ближайшие 7 дней заданий нет.',
+        : 'На ближайшие 7 дней заданий нет.',
         rows.length ? 'HTML' : undefined
       );
       return;
@@ -868,8 +868,8 @@ async function botHandleCommand(message) {
       const lessons = await botLessonsForDate(group.id, target.date);
       const label = offset ? 'Завтра' : 'Сегодня';
       await telegramReply(chatId,
-        '📅 <b>' + label + ', ' + botDateLabel(target.date) + '</b>\n' +
-        '👥 ' + botHtml(group.name) + '  ·  ' +
+        '<b>' + label + ', ' + botDateLabel(target.date) + '</b>\n' +
+        'Группа: ' + botHtml(group.name) + '  ·  ' +
         (botAcademicWeekType(target.date) === 'upper' ? 'Верхняя' : 'Нижняя') + ' неделя\n\n' +
         botFormatLessons(lessons),
         'HTML'
@@ -881,10 +881,10 @@ async function botHandleCommand(message) {
     const sections = [];
     for (const day of days) {
       const lessons = await botLessonsForDate(group.id, day.date);
-      sections.push('📍 <b>' + BOT_DAYS[day.weekday] + ', ' + botDateLabel(day.date) + '</b>\n' + botFormatLessons(lessons));
+      sections.push('<b>' + BOT_DAYS[day.weekday] + ', ' + botDateLabel(day.date) + '</b>\n' + botFormatLessons(lessons));
     }
     await telegramReply(chatId,
-      '🗓 <b>Расписание на неделю</b>\n👥 ' + botHtml(group.name) + '\n\n' + sections.join('\n\n━━━━━━━━━━━━━━━━\n\n'),
+      '<b>Расписание на неделю</b>\nГруппа: ' + botHtml(group.name) + '\n\n' + sections.join('\n\n━━━━━━━━━━━━━━━━\n\n'),
       'HTML'
     );
   } catch (error) {
