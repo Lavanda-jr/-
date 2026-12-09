@@ -364,8 +364,16 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
   const selectedDate = new Date(sel + 'T12:00:00');
   useEffect(() => setWeekOverride(null), [sel]);
   useEffect(() => setSubgroupFilter('all'), [schedule?.schedule_group]);
-  const academicWeekNumber = (date: Date) => { const startYear = date.getMonth() >= 8 ? date.getFullYear() : date.getFullYear() - 1; const start = Date.UTC(startYear, 8, 1); const current = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()); return Math.floor((current - start) / 604800000) + 1; };
-  // First academic week follows the upper-week schedule; the type alternates by academic week.
+  const academicWeekNumber = (date: Date) => {
+    const startYear = date.getMonth() >= 8 ? date.getFullYear() : date.getFullYear() - 1;
+    // Week parity changes on Monday, not on the anniversary of September 1.
+    const firstSeptember = new Date(Date.UTC(startYear, 8, 1));
+    const firstMonday = new Date(firstSeptember);
+    firstMonday.setUTCDate(firstSeptember.getUTCDate() - ((firstSeptember.getUTCDay() + 6) % 7));
+    const current = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+    return Math.floor((current - firstMonday.getTime()) / 604800000) + 1;
+  };
+  // The first academic week is upper; upper/lower changes every Monday.
   const weekType = weekOverride ?? (academicWeekNumber(selectedDate) % 2 ? 'upper' : 'lower');
     const weekdayIndex = (value: string) => {
     const v = value.toLowerCase().replace(/ё/g, 'е').replace(/\./g, '').trim();

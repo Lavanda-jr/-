@@ -159,13 +159,21 @@ export function extractGroupSubjects(book, group) {
     // MISIS places the lesson time in one shared column (usually "Время"),
     // not beside each group. Use that column for both rows of merged week pairs.
     const timeColumn = (rows[groupRow] ?? []).findIndex(cell => /^(время|время занятий|пара)$/i.test(norm(cell)));
-    const timeForRow = row => timeColumn >= 0
-      ? extractTime(row[timeColumn])
-      : extractTime(row.find(cell => TIME.test(norm(cell))) ?? '');
+    const timeForRow = (row, column) => {
+      if (timeColumn >= 0 && extractTime(row[timeColumn])) return extractTime(row[timeColumn]);
+      let best = '', distance = Infinity;
+      row.forEach((cell, index) => {
+        if (!TIME.test(norm(cell))) return;
+        const nextDistance = Math.abs(index - column);
+        if (nextDistance < distance) { best = extractTime(cell); distance = nextDistance; }
+      });
+      return best;
+    };
     const hasPairedWeekRows = rows.some((row, ri) => {
       const next = rows[ri + 1];
-      return Boolean(next) && Boolean(timeForRow(row)) && !timeForRow(next) &&
-        groupColumns.some(ci => Boolean(norm(next[ci])));
+      return Boolean(next) && groupColumns.some(ci =>
+        Boolean(timeForRow(row, ci)) && !timeForRow(next, ci) && Boolean(norm(next[ci]))
+      );
     });
     for (let ri = groupRow + 1; ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
@@ -181,9 +189,9 @@ export function extractGroupSubjects(book, group) {
         const subject = addSubject(raw);
         if (subject.length < 3) continue;
         const day = carriedDay;
-        const rowTime = timeForRow(row);
+        const rowTime = timeForRow(row, ci);
         const previousRow = rows[ri - 1] ?? [];
-        const previousTime = timeForRow(previousRow);
+        const previousTime = timeForRow(previousRow, ci);
         const isLowerWeekRow = hasPairedWeekRows && !rowTime && Boolean(previousTime);
         const time = extractTime(raw) || rowTime || (isLowerWeekRow ? previousTime : '');
         const explicitWeek = detectWeek(row[ci]) || detectWeek(cellLines.join(' ')) || columnWeeks.get(ci);
