@@ -223,7 +223,7 @@ app.delete('/api/reminders/:id', wrap(async (req, res) => {
 app.patch('/api/notifications/:id/read', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное уведомление' });
-  const result = await pool.query('UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2 AND group_id=$3 AND read_at IS NULL', [id, req.user.id, req.gid]);
+  const result = await pool.query('UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2 AND group_id=$3 AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())', [id, req.user.id, req.gid]);
   res.json({ ok: true, changed: result.rowCount > 0 });
 }));
 async function notifyGroup({ groupId, actorId, homeworkId, type, title, body }) {
@@ -251,7 +251,7 @@ app.get('/api/homework', wrap(async (req, res) => {
     p.push(subjectId); where.push(`h.subject_id = ${p.length}`);
   }
   if (q) { p.push(`%${String(q).trim().slice(0, 100)}%`); where.push(`(h.description ILIKE ${p.length} OR s.name ILIKE ${p.length} OR COALESCE(h.teacher, '') ILIKE ${p.length})`); }
-  const listSelect = `SELECT h.*, s.name AS subject_name, u.first_name AS author, hp.status AS progress_status FROM homework h JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by LEFT JOIN homework_progress hp ON hp.homework_id=h.id AND hp.user_id=${p.length + 1}`;
+  const listSelect = `SELECT h.*, s.name AS subject_name, COALESCE(u.display_name, u.first_name) AS author, hp.status AS progress_status FROM homework h JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by LEFT JOIN homework_progress hp ON hp.homework_id=h.id AND hp.user_id=${p.length + 1}`;
   p.push(req.user.id);
   res.json((await pool.query(`${listSelect} WHERE ${where.join(' AND ')} ORDER BY h.due_date, h.id LIMIT 500`, p)).rows);
 }));
