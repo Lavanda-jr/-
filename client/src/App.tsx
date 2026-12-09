@@ -269,8 +269,28 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
   }, [admin, g.id]);
   useEffect(load, [load]);
   const text = `Дневник ДЗ${bot ? ' — @' + bot : ''}. Группа «${g.name}», код приглашения: ${code}`;
-  const copy = () => navigator.clipboard?.writeText(text).then(() => tg?.showAlert?.('Скопировано'));
-  const share = () => bot ? tg?.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent('https://t.me/' + bot)}&text=${encodeURIComponent(`Группа «${g.name}», код приглашения: ${code}`)}`) : copy();
+  const share = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Дневник ДЗ', text, ...(bot ? { url: 'https://t.me/' + bot } : {}) });
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        tg?.showAlert?.('Приглашение скопировано');
+        return;
+      }
+      tg?.showAlert?.('Не удалось открыть меню отправки или скопировать приглашение');
+    } catch (e: any) {
+      if (e?.name === 'AbortError') return;
+      try {
+        await navigator.clipboard.writeText(text);
+        tg?.showAlert?.('Приглашение скопировано');
+      } catch {
+        tg?.showAlert?.('Не удалось поделиться приглашением');
+      }
+    }
+  };
   const renew = () => api<{ code: string }>('/invite', { method: 'POST' }).then(r => setCode(r.code));
   const setRole = (id: string, role: string) => api(`/members/${id}`, { method: 'PATCH', body: JSON.stringify({ role }) }).then(load).catch(e => tg?.showAlert?.(e.message));
   const kick = (u: Member) => tg?.showConfirm(`Убрать ${u.first_name} из группы?`, (ok: boolean) => { if (ok) api(`/members/${u.user_id}`, { method: 'DELETE' }).then(load); });
@@ -286,23 +306,6 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
       <div className="flex items-center justify-between gap-3"><div className="min-w-0"><div className="text-xs text-muted">Текущая группа</div><div className="truncate text-lg font-semibold">{g.name}</div></div><span className="shrink-0 rounded-full bg-accent/10 px-3 py-1 text-xs font-medium text-accent">{ROLE[g.role]}</span></div>
       {admin && <div className="mt-3 border-t border-line pt-3"><label className="mb-2 block text-sm text-muted">Название группы в приложении</label><div className="flex gap-2"><input value={groupName} onChange={e => setGroupName(e.target.value)} maxLength={60} className={field + ' min-w-0'} /><button onClick={saveGroupName} className="shrink-0 rounded-xl bg-accent px-3 text-sm text-white">Сохранить</button></div>{groupError && <p className="mt-2 text-sm text-red-500">{groupError}</p>}</div>}
     </div>
-    {admin && <div className="mt-5 rounded-2xl border border-red-500/30 bg-card p-4">
-      <div className="font-medium text-red-500">Удаление группы</div>
-      <p className="mt-1 text-xs leading-relaxed text-muted">Группа, участники, задания, расписание и уведомления будут удалены без возможности восстановления.</p>
-      <button disabled={deletingGroup} onClick={() => {
-        const remove = async (ok: boolean) => {
-          if (!ok) return;
-          setDeletingGroup(true); setGroupError('');
-          try { await api('/groups/current', { method: 'DELETE' }); onDeleteGroup(); }
-          catch (e: any) { setGroupError(e.message); }
-          finally { setDeletingGroup(false); }
-        };
-        const message = 'Удалить группу «' + g.name + '»? Все задания, расписание, уведомления и участники будут удалены. Это действие нельзя отменить.';
-        if (tg?.showConfirm) tg.showConfirm(message, remove);
-        else remove(window.confirm(message));
-      }} className="mt-3 rounded-xl border border-red-500/40 px-4 py-2.5 text-sm font-medium text-red-500 disabled:opacity-50">{deletingGroup ? 'Удаляю…' : 'Удалить группу'}</button>
-      {groupError && <p className="mt-2 text-sm text-red-500">{groupError}</p>}
-    </div>}
     <details className="mt-5 rounded-2xl border border-line bg-card">
       <summary className="cursor-pointer list-none px-4 py-4 font-medium">Мои группы <span className="float-right text-muted">⌄</span></summary>
       <div className="border-t border-line">
@@ -382,7 +385,7 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
         <summary className="cursor-pointer list-none px-4 py-4 font-medium">Приглашение в группу <span className="float-right text-muted">⌄</span></summary>
         <div className="border-t border-line p-4">
         <div className="text-2xl font-semibold tracking-widest text-accent">{code || '…'}</div>
-        <div className="mt-3 flex gap-5 text-sm text-accent"><button onClick={share}>Поделиться</button><button onClick={copy}>Копировать</button><button onClick={renew}>Новый код</button></div>
+        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3 text-sm"><button onClick={share} className="rounded-xl bg-accent px-4 py-2.5 font-medium text-white">Поделиться</button><button onClick={renew} className="text-muted">Новый код</button></div>
         </div>
       </details>
       <details className="mt-5 rounded-2xl border border-line bg-card">
@@ -396,6 +399,26 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
               {(Object.keys(ROLE) as Role[]).map(r => <option key={r} value={r}>{ROLE[r]}</option>)}</select>
             <button onClick={() => kick(u)} className="text-sm text-red-500">✕</button></div>}
       </div>)}</div></div></details></>}
+    {admin && <details className="mt-8 rounded-2xl border border-line bg-card">
+      <summary className="cursor-pointer list-none px-4 py-3 text-sm text-muted">Опасная зона <span className="float-right">⌄</span></summary>
+      <div className="border-t border-line px-4 py-4">
+        <div className="text-sm font-medium">Удаление группы</div>
+        <p className="mt-1 text-xs leading-relaxed text-muted">Безвозвратно удалит группу, участников, задания, расписание и уведомления.</p>
+        <button disabled={deletingGroup} onClick={() => {
+          const remove = async (ok: boolean) => {
+            if (!ok) return;
+            setDeletingGroup(true); setGroupError('');
+            try { await api('/groups/current', { method: 'DELETE' }); onDeleteGroup(); }
+            catch (e: any) { setGroupError(e.message); }
+            finally { setDeletingGroup(false); }
+          };
+          const message = 'Удалить группу «' + g.name + '»? Все задания, расписание, уведомления и участники будут удалены. Это действие нельзя отменить.';
+          if (tg?.showConfirm) tg.showConfirm(message, remove);
+          else remove(window.confirm(message));
+        }} className="mt-3 text-sm text-red-500 disabled:opacity-50">{deletingGroup ? 'Удаляю…' : 'Удалить группу'}</button>
+        {groupError && <p className="mt-2 text-sm text-red-500">{groupError}</p>}
+      </div>
+    </details>
   </div>;
 }
 
