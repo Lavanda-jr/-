@@ -365,8 +365,8 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
   useEffect(() => setWeekOverride(null), [sel]);
   useEffect(() => setSubgroupFilter('all'), [schedule?.schedule_group]);
   const academicWeekNumber = (date: Date) => { const startYear = date.getMonth() >= 8 ? date.getFullYear() : date.getFullYear() - 1; const start = Date.UTC(startYear, 8, 1); const current = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()); return Math.floor((current - start) / 604800000) + 1; };
-  // In MISIS the first academic week is lower; parity flips each Monday.
-  const weekType = weekOverride ?? (academicWeekNumber(selectedDate) % 2 === 0 ? 'upper' : 'lower');
+  // First academic week follows the upper-week schedule; the type alternates by academic week.
+  const weekType = weekOverride ?? (academicWeekNumber(selectedDate) % 2 ? 'upper' : 'lower');
     const weekdayIndex = (value: string) => {
     const v = value.toLowerCase().replace(/ё/g, 'е').replace(/\./g, '').trim();
     const names = [['вс','воскресенье'],['пн','понедельник'],['вт','вторник'],['ср','среда'],['чт','четверг'],['пт','пятница'],['сб','суббота']];
@@ -401,7 +401,7 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
-            {schedule?.lessons.some(lesson => weekdayIndex(lesson.weekday) === new Date(key(d) + 'T12:00:00').getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === (academicWeekNumber(new Date(key(d) + 'T12:00:00')) % 2 === 0 ? 'upper' : 'lower')) && (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/70' : 'bg-sky-500'}`} />}
+            {schedule?.lessons.some(lesson => weekdayIndex(lesson.weekday) === new Date(key(d) + 'T12:00:00').getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === (academicWeekNumber(new Date(key(d) + 'T12:00:00')) % 2 ? 'upper' : 'lower')) && (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/70' : 'bg-sky-500'}`} />}
           </span>
         </button>))}</div>
       <div className="mt-6">

@@ -45,17 +45,6 @@ const extractTime = value => {
   const match = norm(value).match(/(?:с\s*)?(\d{1,2}[:.]\d{2})(?::\d{2})?\s*(?:[-–—]|до)\s*(\d{1,2}[:.]\d{2})(?::\d{2})?/i);
   return match ? match[1].replace('.', ':') + ' - ' + match[2].replace('.', ':') : '';
 };
-const timeForColumn = (row, column) => {
-  let bestIndex = -1, bestDistance = Infinity;
-  row.forEach((value, index) => {
-    if (!TIME.test(norm(value))) return;
-    const distance = Math.abs(index - column);
-    if (distance < bestDistance || (distance === bestDistance && index < column)) {
-      bestIndex = index; bestDistance = distance;
-    }
-  });
-  return bestIndex < 0 ? '' : extractTime(row[bestIndex]);
-};
 const detectWeek = value => {
   const text = norm(value).toLowerCase().replace(/ё/g, 'е');
   const upper = /верхн|числител|нечетн|odd|1\s*[-яй]?\s*недел/.test(text);
@@ -167,11 +156,16 @@ export function extractGroupSubjects(book, group) {
     const columnWeeks = new Map(groupColumns.map(ci => [ci, detectWeek(rows.slice(0, groupRow + 1).map(row => row[ci]).join(' '))]));
     // In MISIS workbooks, each numbered lesson is two adjacent rows:
     // first row = upper week, second row = lower week; time is merged vertically.
+    // MISIS places the lesson time in one shared column (usually "Время"),
+    // not beside each group. Use that column for both rows of merged week pairs.
+    const timeColumn = (rows[groupRow] ?? []).findIndex(cell => /^(время|время занятий|пара)$/i.test(norm(cell)));
+    const timeForRow = row => timeColumn >= 0
+      ? extractTime(row[timeColumn])
+      : extractTime(row.find(cell => TIME.test(norm(cell))) ?? '');
     const hasPairedWeekRows = rows.some((row, ri) => {
       const next = rows[ri + 1];
-      return Boolean(next) && groupColumns.some(ci =>
-        Boolean(timeForColumn(row, ci)) && !timeForColumn(next, ci) && Boolean(norm(next[ci]))
-      );
+      return Boolean(next) && Boolean(timeForRow(row)) && !timeForRow(next) &&
+        groupColumns.some(ci => Boolean(norm(next[ci])));
     });
     for (let ri = groupRow + 1; ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
@@ -187,9 +181,9 @@ export function extractGroupSubjects(book, group) {
         const subject = addSubject(raw);
         if (subject.length < 3) continue;
         const day = carriedDay;
-        const rowTime = timeForColumn(row, ci);
+        const rowTime = timeForRow(row);
         const previousRow = rows[ri - 1] ?? [];
-        const previousTime = timeForColumn(previousRow, ci);
+        const previousTime = timeForRow(previousRow);
         const isLowerWeekRow = hasPairedWeekRows && !rowTime && Boolean(previousTime);
         const time = extractTime(raw) || rowTime || (isLowerWeekRow ? previousTime : '');
         const explicitWeek = detectWeek(row[ci]) || detectWeek(cellLines.join(' ')) || columnWeeks.get(ci);

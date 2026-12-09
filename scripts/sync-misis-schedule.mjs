@@ -2,9 +2,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseScheduleWorkbook } from '../server/schedule.js';
-import { createRequire } from 'node:module';
-const require = createRequire(new URL('../server/package.json', import.meta.url));
-const XLSX = require('xlsx');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'server', 'data', 'schedule');
@@ -80,14 +77,6 @@ for (const institute of INSTITUTES) {
     if (bytes.length > 35 * 1024 * 1024) throw new Error('Workbook too large (' + bytes.length + ' bytes)');
     const ext = new URL(source).pathname.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'xls';
     const file = institute.slug + '.' + ext;
-    if (institute.slug === 'ieu') {
-      const workbook = XLSX.read(bytes, { type: 'buffer', cellDates: false });
-      const sheet = workbook.Sheets['1 курс'];
-      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
-      const headerIndex = rows.findIndex(row => row.some(cell => String(cell).includes('БЭК-26-6-7')));
-      console.log('[DEBUG-IEU] header row', headerIndex, 'columns', JSON.stringify((rows[headerIndex] || []).map((v,i)=>v?[i,v]:null).filter(Boolean)));
-      console.log('[DEBUG-IEU] rows 30-42', JSON.stringify(rows.slice(29,42).map((row,i)=>({r:i+30,cells:row.map((v,j)=>v?[j,v]:null).filter(Boolean)}))));
-    }
     const parsed = parseScheduleWorkbook(bytes, source);
     const usable = parsed.groups.filter(group => group.subjects.length > 0 && group.lessons.length > 0);
     if (!parsed.groups.length || !usable.length) {
