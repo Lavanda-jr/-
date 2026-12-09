@@ -344,7 +344,7 @@ app.delete('/api/subjects/:id', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректный предмет' });
   const { rows } = await pool.query(
-    'SELECT id, source, created_by FROM subjects WHERE id=$1 AND group_id=$2',
+    'SELECT id, name, source, created_by FROM subjects WHERE id=$1 AND group_id=$2',
     [id, req.gid]
   );
   const subject = rows[0];
