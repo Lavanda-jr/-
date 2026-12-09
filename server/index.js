@@ -698,6 +698,201 @@ async function deliverDueReminders() {
 setInterval(() => { deliverDueReminders().catch(error => console.error('[reminders] worker error:', error)); }, 15_000);
 setTimeout(() => { deliverDueReminders().catch(error => console.error('[reminders] worker error:', error)); }, 2_000);
 
+
+// ---- Telegram commands: schedule and homework ----
+const BOT_TIME_ZONE = 'Europe/Moscow';
+const BOT_DAYS = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
+const BOT_DAY_INDEX = value => {
+  const v = String(value ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\./g, '').trim();
+  const names = [['вс','воскресенье'],['пн','понедельник'],['вт','вторник'],['ср','среда'],['чт','четверг'],['пт','пятница'],['сб','суббота']];
+  return names.findIndex(parts => parts.some(part => v === part || v.startsWith(part)));
+};
+function botTodayParts() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: BOT_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const get = type => Number(parts.find(part => part.type === type)?.value);
+  return { year: get('year'), month: get('month'), day: get('day') };
+}
+function botDateAtOffset(offset = 0) {
+  const p = botTodayParts();
+  const date = new Date(Date.UTC(p.year, p.month - 1, p.day + offset));
+  return { date, iso: date.toISOString().slice(0, 10), weekday: date.getUTCDay() };
+}
+function botAcademicWeekType(date) {
+  // Та же формула, что и в календаре приложения. Не меняем расчёт учебной недели.
+  const startYear = date.getUTCMonth() >= 8 ? date.getUTCFullYear() : date.getUTCFullYear() - 1;
+  const sep1 = new Date(Date.UTC(startYear, 8, 1));
+  const monday = new Date(sep1);
+  monday.setUTCDate(sep1.getUTCDate() - ((sep1.getUTCDay() + 6) % 7));
+  const current = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+  const weekNumber = Math.max(1, Math.floor((current - monday.getTime()) / 604800000) + 1);
+  return weekNumber % 2 ? 'upper' : 'lower';
+}
+const botDateLabel = date => new Intl.DateTimeFormat('ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'long' }).format(date);
+const botTime = value => String(value || '').replace(/\s*-\s*/, '–');
+async function telegramCall(method, payload) {
+  const response = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/' + method, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.ok !== true) throw new Error(result.description || ('Telegram API HTTP ' + response.status));
+  return result.result;
+}
+async function telegramReply(chatId, text) {
+  let remaining = String(text || '');
+  while (remaining.length) {
+    let split = remaining.length > 3900 ? remaining.lastIndexOf('\n', 3900) : remaining.length;
+    if (split < 1000) split = Math.min(3900, remaining.length);
+    const chunk = remaining.slice(0, split);
+    remaining = remaining.slice(split).trimStart();
+    await telegramCall('sendMessage', { chat_id: chatId, text: chunk, disable_web_page_preview: true });
+  }
+}
+async function botResolveGroup(userId, requestedId, chatId) {
+  const { rows } = await pool.query(
+    'SELECT g.id, g.name, g.schedule_group, m.role FROM memberships m JOIN groups g ON g.id=m.group_id WHERE m.user_id=$1 ORDER BY g.name, g.id',
+    [userId]
+  );
+  if (!rows.length) {
+    await telegramReply(chatId, 'У тебя пока нет группы в дневнике. Сначала открой приложение и вступи в группу по приглашению.');
+    return null;
+  }
+  if (requestedId) {
+    const group = rows.find(item => String(item.id) === String(requestedId));
+    if (!group) {
+      await telegramReply(chatId, 'Не нашла такую группу среди твоих. Посмотреть доступные можно командой /groups.');
+      return null;
+    }
+    return group;
+  }
+  if (rows.length > 1) {
+    await telegramReply(chatId, 'У тебя несколько групп. Добавь номер группы к команде, например: /today ' + rows[0].id + '.\nСписок групп — /groups.');
+    return null;
+  }
+  return rows[0];
+}
+async function botLessonsForDate(groupId, date) {
+  const weekType = botAcademicWeekType(date);
+  const { rows } = await pool.query(
+    'SELECT weekday, time_label, subject, teacher, room, week_type, lesson_type, subgroup FROM schedule_lessons WHERE group_id=$1 ORDER BY time_label, subject',
+    [groupId]
+  );
+  return rows.filter(lesson =>
+    BOT_DAY_INDEX(lesson.weekday) === date.getUTCDay() &&
+    (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === weekType)
+  ).sort((a, b) => String(a.time_label).localeCompare(String(b.time_label), 'ru', { numeric: true }));
+}
+function botFormatLessons(lessons) {
+  if (!lessons.length) return 'Пар нет 🎉';
+  return lessons.map((lesson, index) => {
+    const details = [lesson.lesson_type, lesson.subgroup && lesson.subgroup !== 'both' ? lesson.subgroup + ' подгруппа' : '', lesson.room ? 'ауд. ' + lesson.room : '', lesson.teacher || ''].filter(Boolean);
+    return (index + 1) + '. ' + botTime(lesson.time_label) + ' — ' + lesson.subject + (details.length ? '\n   ' + details.join(' · ') : '');
+  }).join('\n');
+}
+async function botHandleCommand(message) {
+  const chatId = message.chat?.id;
+  const userId = message.from?.id;
+  if (!chatId || !userId || message.from?.is_bot) return;
+  const match = String(message.text || '').trim().match(/^\/([a-z_]+)(?:@[a-z0-9_]+)?(?:\s+(\d+))?/i);
+  if (!match) return;
+  const command = match[1].toLowerCase();
+  const requestedGroup = match[2];
+  try {
+    if (command === 'start') {
+      await telegramReply(chatId, 'Привет! Я бот студенческого дневника МИСИС 👋\n\nПокажу расписание и ближайшие задания. Открой приложение и вступи в группу, затем возвращайся сюда.\n\nКоманды — /help.');
+      return;
+    }
+    if (command === 'help') {
+      await telegramReply(chatId, '📚 Команды дневника\n\n/today — расписание на сегодня\n/tomorrow — расписание на завтра\n/week — расписание на неделю\n/homework — задания на ближайшие 7 дней\n/groups — список твоих групп\n\nЕсли групп несколько, укажи номер после команды: /today 12.\nЧтобы получать личные сообщения от бота, сначала нажми Start в этом чате.');
+      return;
+    }
+    if (command === 'groups') {
+      const { rows } = await pool.query(
+        'SELECT g.id, g.name, g.schedule_group FROM memberships m JOIN groups g ON g.id=m.group_id WHERE m.user_id=$1 ORDER BY g.name, g.id',
+        [userId]
+      );
+      await telegramReply(chatId, rows.length
+        ? 'Твои группы:\n' + rows.map(g => '• ' + g.name + ' — номер ' + g.id + (g.schedule_group ? ' · расписание подключено' : ' · расписание не подключено')).join('\n') + '\n\nПример: /today ' + rows[0].id
+        : 'Ты ещё не состоишь ни в одной группе. Открой приложение и вступи по приглашению.');
+      return;
+    }
+    if (!['today', 'tomorrow', 'week', 'homework', 'next'].includes(command)) {
+      await telegramReply(chatId, 'Не знаю такую команду. Посмотри доступные: /help');
+      return;
+    }
+    const group = await botResolveGroup(userId, requestedGroup, chatId);
+    if (!group) return;
+    if (command === 'homework') {
+      const today = botDateAtOffset(0), until = botDateAtOffset(7);
+      const { rows } = await pool.query(
+        "SELECT h.due_date::text AS due_date, COALESCE(s.name, h.subject_label, 'Без предмета') AS subject_name, h.description, h.link FROM homework h LEFT JOIN subjects s ON s.id=h.subject_id WHERE h.group_id=$1 AND h.due_date >= $2::date AND h.due_date <= $3::date ORDER BY h.due_date, subject_name, h.id LIMIT 30",
+        [group.id, today.iso, until.iso]
+      );
+      await telegramReply(chatId, rows.length
+        ? '📝 Задания на ближайшие 7 дней · ' + group.name + '\n\n' + rows.map(item => '• ' + botDateLabel(new Date(item.due_date + 'T00:00:00Z')) + ' — ' + item.subject_name + '\n  ' + item.description.slice(0, 700) + (item.link ? '\n  ' + item.link : '')).join('\n\n')
+        : 'На ближайшие 7 дней заданий нет 🎉');
+      return;
+    }
+    if (!group.schedule_group) {
+      await telegramReply(chatId, 'Для группы «' + group.name + '» ещё не подключено расписание. Его может импортировать администратор в приложении.');
+      return;
+    }
+    if (command === 'today' || command === 'tomorrow' || command === 'next') {
+      const offset = command === 'today' ? 0 : 1;
+      const target = botDateAtOffset(offset);
+      const lessons = await botLessonsForDate(group.id, target.date);
+      const label = offset ? 'Завтра' : 'Сегодня';
+      await telegramReply(chatId, '📅 ' + label + ', ' + botDateLabel(target.date) + ' · ' + group.name + '\n' +
+        (botAcademicWeekType(target.date) === 'upper' ? 'Верхняя' : 'Нижняя') + ' неделя\n\n' + botFormatLessons(lessons));
+      return;
+    }
+    const mondayOffset = -((botDateAtOffset(0).weekday + 6) % 7);
+    const days = Array.from({ length: 6 }, (_, index) => botDateAtOffset(mondayOffset + index));
+    const sections = [];
+    for (const day of days) {
+      const lessons = await botLessonsForDate(group.id, day.date);
+      sections.push('📍 ' + BOT_DAYS[day.weekday] + ', ' + botDateLabel(day.date) + '\n' + botFormatLessons(lessons));
+    }
+    await telegramReply(chatId, '🗓 Расписание на неделю · ' + group.name + '\n\n' + sections.join('\n\n'));
+  } catch (error) {
+    console.error('[telegram commands] Failed:', error?.message || error);
+    await telegramReply(chatId, 'Не получилось получить данные. Попробуй ещё раз чуть позже.').catch(() => {});
+  }
+}
+async function startTelegramCommands() {
+  try {
+    const webhook = await telegramCall('getWebhookInfo', {});
+    if (webhook?.url) {
+      console.warn('[telegram commands] Long polling disabled: this bot already has a webhook configured.');
+      return;
+    }
+    await telegramCall('setMyCommands', { commands: [
+      { command: 'today', description: 'Расписание на сегодня' },
+      { command: 'tomorrow', description: 'Расписание на завтра' },
+      { command: 'week', description: 'Расписание на неделю' },
+      { command: 'homework', description: 'Задания на 7 дней' },
+      { command: 'groups', description: 'Мои учебные группы' },
+      { command: 'help', description: 'Все команды бота' }
+    ] });
+    let offset = 0;
+    while (true) {
+      try {
+        const updates = await telegramCall('getUpdates', { offset, timeout: 25, allowed_updates: ['message'] });
+        for (const update of updates || []) {
+          offset = Math.max(offset, update.update_id + 1);
+          if (update.message?.text) await botHandleCommand(update.message);
+        }
+      } catch (error) {
+        console.error('[telegram commands] Polling error:', error?.message || error);
+        await new Promise(resolve => setTimeout(resolve, 3000));
+      }
+    }
+  } catch (error) {
+    console.error('[telegram commands] Could not start:', error?.message || error);
+  }
+}
+setTimeout(() => { startTelegramCommands().catch(error => console.error('[telegram commands] Startup failed:', error)); }, 3000);
+
+
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../client/dist');
 if (fs.existsSync(dist)) { app.use(express.static(dist)); app.get('*', (_q, r) => r.sendFile(path.join(dist, 'index.html'))); }
 app.listen(PORT, () => console.log(`Сервер: http://localhost:${PORT}`));
