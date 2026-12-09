@@ -353,9 +353,22 @@ app.delete('/api/subjects/:id', wrap(async (req, res) => {
   if (!canEditAny(req.role) && String(subject.created_by) !== String(req.user.id)) {
     return res.status(403).json({ error: 'Можно удалить только предмет, который добавил ты' });
   }
-  const used = await pool.query('SELECT 1 FROM homework WHERE subject_id=$1 AND group_id=$2 LIMIT 1', [id, req.gid]);
-  if (used.rowCount) return res.status(409).json({ error: 'К этому предмету привязаны задания. Сначала перенеси или удали их.' });
-  await pool.query('DELETE FROM subjects WHERE id=$1 AND group_id=$2', [id, req.gid]);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Keep existing homework: detach it from the catalog entry but preserve the subject label.
+    await client.query(
+      'UPDATE homework SET subject_label=COALESCE(subject_label, $1), subject_id=NULL WHERE subject_id=$2 AND group_id=$3',
+      [subject.name, id, req.gid]
+    );
+    await client.query('DELETE FROM subjects WHERE id=$1 AND group_id=$2', [id, req.gid]);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
   res.status(204).end();
 }));
 
@@ -371,8 +384,8 @@ app.get('/api/homework', wrap(async (req, res) => {
     if (!Number.isSafeInteger(subjectId) || subjectId <= 0) return res.status(400).json({ error: 'Некорректный предмет' });
     p.push(subjectId); where.push(`h.subject_id = ${p.length}`);
   }
-  if (q) { p.push(`%${String(q).trim().slice(0, 100)}%`); where.push(`(h.description ILIKE ${p.length} OR s.name ILIKE ${p.length} OR COALESCE(h.teacher, '') ILIKE ${p.length})`); }
-  const listSelect = `SELECT h.*, s.name AS subject_name, COALESCE(u.display_name, u.first_name) AS author, hp.status AS progress_status FROM homework h JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by LEFT JOIN homework_progress hp ON hp.homework_id=h.id AND hp.user_id=${p.length + 1}`;
+  if (q) { p.push(`%${String(q).trim().slice(0, 100)}%`); where.push(`(h.description ILIKE ${p.length} OR COALESCE(s.name, h.subject_label, '') ILIKE ${p.length} OR COALESCE(h.teacher, '') ILIKE ${p.length})`); }
+  const listSelect = `SELECT h.*, COALESCE(s.name, h.subject_label, 'Без предмета') AS subject_name, COALESCE(u.display_name, u.first_name) AS author, hp.status AS progress_status FROM homework h LEFT JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by LEFT JOIN homework_progress hp ON hp.homework_id=h.id AND hp.user_id=${p.length + 1}`;
   p.push(req.user.id);
   res.json((await pool.query(`${listSelect} WHERE ${where.join(' AND ')} ORDER BY h.due_date, h.id LIMIT 500`, p)).rows);
 }));

@@ -331,7 +331,7 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
                   catch (e: any) { setSubjectError(e.message); }
                   finally { setDeletingSubject(null); }
                 };
-                if (tg?.showConfirm) tg.showConfirm('Удалить предмет «' + s.name + '»? Если к нему привязаны задания, сначала нужно перенести или удалить их.', remove);
+                if (tg?.showConfirm) tg.showConfirm('Удалить предмет «' + s.name + '»? Сами задания сохранятся, а название предмета останется в них как текст.', remove);
                 else remove(window.confirm('Удалить предмет «' + s.name + '»?'));
               }} className="shrink-0 text-sm text-red-500 disabled:opacity-50">{deletingSubject === s.id ? '…' : 'Удалить'}</button>
             </div>)}</div>}

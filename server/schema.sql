@@ -53,6 +53,14 @@ CREATE TABLE IF NOT EXISTS memberships (
 ALTER TABLE subjects ADD COLUMN IF NOT EXISTS group_id INT REFERENCES groups(id) ON DELETE CASCADE;
 ALTER TABLE subjects ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual';
 ALTER TABLE homework ADD COLUMN IF NOT EXISTS group_id INT REFERENCES groups(id) ON DELETE CASCADE;
+-- Preserve homework records when a manually added subject is removed.
+ALTER TABLE homework ADD COLUMN IF NOT EXISTS subject_label TEXT;
+UPDATE homework h SET subject_label=s.name
+  FROM subjects s WHERE h.subject_id=s.id AND h.subject_label IS NULL;
+ALTER TABLE homework ALTER COLUMN subject_id DROP NOT NULL;
+ALTER TABLE homework DROP CONSTRAINT IF EXISTS homework_subject_id_fkey;
+ALTER TABLE homework ADD CONSTRAINT homework_subject_id_fkey
+  FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE SET NULL;
 ALTER TABLE subjects DROP CONSTRAINT IF EXISTS subjects_name_key;
 CREATE UNIQUE INDEX IF NOT EXISTS subjects_group_name ON subjects(group_id, name);
 CREATE INDEX IF NOT EXISTS homework_group_due ON homework(group_id, due_date);
