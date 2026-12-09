@@ -472,7 +472,7 @@ export default function App() {
 
   const pick = (x: Group) => {
     gid = x.id; try { localStorage.setItem('gid', String(x.id)); } catch {}
-    setG(x); setOpen(null); setEdit(false); setAdding(false); setReminderEdit(null); setTab('assignments'); setRev(r => r + 1);
+    setG(x); setOpen(null); setEdit(false); setAdding(false); setReminderEdit(null); setEventCreate(false); setTab('assignments'); setRev(r => r + 1);
   };
   useEffect(() => {
     tg?.ready(); tg?.expand();
@@ -502,7 +502,7 @@ export default function App() {
     onDone={x => { setMe({ ...me, groups: [...me.groups.filter(y => y.id !== x.id), x] }); pick(x); }} /></div>;
   const done = () => { setRev(r => r + 1); setOpen(null); setEdit(false); setTab('assignments'); };
   const reminderDone = () => { setRev(r => r + 1); setReminderEdit(null); setEventCreate(false); setTab('notifications'); };
-  const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setTab(t); };
+  const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setEventCreate(false); setTab(t); };
 
   return <div className="mx-auto min-h-screen max-w-xl px-4 pb-32 pt-6">
     {eventCreate ? <EventForm onDone={reminderDone} onCancel={() => setEventCreate(false)} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} isAdmin={g.role === 'admin'} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
