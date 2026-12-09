@@ -1,4 +1,7 @@
 import XLSX from 'xlsx';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const SOURCE = 'https://misis.ru/students/schedule/';
 const INSTITUTES = [
@@ -17,8 +20,8 @@ const groupPattern = /[А-ЯЁA-Z]{1,8}\d{0,2}\s*[-–—]\s*\d{1,2}\s*[-–—]
 const isGroup = value => [...String(value ?? '').matchAll(groupPattern)].length > 0;
 const canonicalGroup = value => String(value).toUpperCase().replace(/\s*[-–—]\s*/g, '-').replace(/\s+/g, ' ').trim();
 
-let catalogCache = { at: 0, data: null };
-const workbookCache = new Map();
+const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'schedule');
+const CATALOG_FILE = path.join(DATA_DIR, 'catalog.json');
 
 async function officialLinks() {
   const response = await fetch(SOURCE, { headers: { 'User-Agent': 'StudentDiary/1.0' }, signal: AbortSignal.timeout(15000) });
@@ -45,23 +48,12 @@ async function officialLinks() {
   return links;
 }
 
-async function loadWorkbook(url) {
-  const cached = workbookCache.get(url);
-  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.book;
-  const response = await fetch(url, { signal: AbortSignal.timeout(25000) });
-  if (!response.ok) throw new Error('Не удалось скачать файл расписания');
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > 30 * 1024 * 1024) throw new Error('Файл расписания слишком большой');
-  const book = XLSX.read(bytes, { type: 'buffer', cellDates: false });
-  workbookCache.set(url, { at: Date.now(), book });
-  return book;
-}
 
 function sheetRows(book, sheetName) {
   return XLSX.utils.sheet_to_json(book.Sheets[sheetName], { header: 1, raw: false, defval: '' });
 }
 
-function extractGroups(book) {
+export function extractGroups(book) {
   const found = new Set();
   for (const name of book.SheetNames) {
     if (isGroup(name)) [...name.matchAll(groupPattern)].forEach(m => found.add(canonicalGroup(m[0])));
@@ -74,7 +66,7 @@ function extractGroups(book) {
 
 const DAY = /^(пн\.?|понедельник|вт\.?|вторник|ср\.?|среда|чт\.?|четверг|пт\.?|пятница|сб\.?|суббота|вс\.?|воскресенье)$/i;
 const TIME = /(?:\d{1,2}[:.]\d{2})\s*[-–—]\s*(?:\d{1,2}[:.]\d{2})/;
-function extractGroupSubjects(book, group) {
+export function extractGroupSubjects(book, group) {
   const target = canonicalGroup(group);
   const names = new Set();
   const lessons = [];
@@ -160,125 +152,66 @@ function extractGroupSubjects(book, group) {
   return { subjects: [...names].sort((a,b) => a.localeCompare(b, 'ru')), lessons };
 }
 
-let refreshPromise = null;
-const SIX_HOURS = 6 * 60 * 60 * 1000;
 
-async function readCatalog(pool) {
-  const { rows } = await pool.query(
-    "SELECT i.institute_name AS name, i.source_url AS source, i.status, i.error, i.synced_at, i.updated_at, " +
-    "COALESCE(json_agg(g.group_code ORDER BY g.group_code) FILTER (WHERE g.group_code IS NOT NULL), '[]'::json) AS groups " +
-    "FROM schedule_catalog_institutes i LEFT JOIN schedule_catalog_groups g ON g.institute_name=i.institute_name " +
-    "GROUP BY i.institute_name ORDER BY i.institute_name"
-  );
-  const byName = new Map(rows.map(item => [item.name, item]));
-  return INSTITUTES.map(name => {
+export function parseScheduleWorkbook(buffer, source = '') {
+  const book = XLSX.read(Buffer.from(buffer), { type: 'buffer', cellDates: false });
+  const groups = extractGroups(book);
+  return {
+    source,
+    groups: groups.map(code => {
+      const parsed = extractGroupSubjects(book, code);
+      return { code, subjects: parsed.subjects, lessons: parsed.lessons };
+    })
+  };
+}
+
+async function readStaticCatalog() {
+  try {
+    const raw = await fs.readFile(CATALOG_FILE, 'utf8');
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data.institutes)) throw new Error('Invalid static schedule catalog');
+    return data;
+  } catch (error) {
+    if (error?.code !== 'ENOENT') console.error('[schedule] Cannot read bundled catalog:', error?.message || error);
+    return { generated_at: null, source_updated_at: null, institutes: [] };
+  }
+}
+
+export async function refreshScheduleCatalog() {
+  // Schedule files are downloaded by GitHub Actions and bundled with the deployment.
+  // The Render runtime must never contact misis.ru.
+  const data = await readStaticCatalog();
+  return { refreshed: false, bundled: true, institutes: data.institutes.length };
+}
+
+export async function getScheduleCatalog() {
+  const data = await readStaticCatalog();
+  const byName = new Map(data.institutes.map(item => [item.name, item]));
+  const institutes = INSTITUTES.map(name => {
     const item = byName.get(name);
-    return item ? { name, source: item.source, status: item.status, error: item.error, synced_at: item.synced_at, updated_at: item.updated_at, groups: item.groups }
-      : { name, groups: [], status: 'pending', error: null, synced_at: null };
+    return item
+      ? { name, groups: item.groups.map(group => group.code), status: item.error ? 'error' : 'ready', error: item.error || null, synced_at: data.generated_at, group_count: item.groups.length }
+      : { name, groups: [], status: 'pending', error: 'Файл этого института ещё не включён в сборку', synced_at: data.generated_at };
   });
+  const generated = data.generated_at ? new Date(data.generated_at).getTime() : 0;
+  return {
+    institutes,
+    refreshing: false,
+    stale: !generated || Date.now() - generated > 7 * 24 * 60 * 60 * 1000,
+    generated_at: data.generated_at,
+    source_updated_at: data.source_updated_at
+  };
 }
 
-export async function refreshScheduleCatalog(pool) {
-  if (refreshPromise) return refreshPromise;
-  refreshPromise = (async () => {
-    const client = await pool.connect();
-    let locked = false;
-    try {
-      const lock = await client.query("SELECT pg_try_advisory_lock(hashtext($1)) AS locked", ['misis-schedule-catalog-refresh']);
-      locked = lock.rows[0]?.locked === true;
-      if (!locked) return { skipped: true };
-      let links;
-      try { links = await officialLinks(); }
-      catch (error) {
-        await client.query(
-          "INSERT INTO schedule_catalog_institutes (institute_name,status,error,updated_at) " +
-          "SELECT name,'error',$2,now() FROM unnest($1::text[]) AS u(name) " +
-          "ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
-          [INSTITUTES, error?.message || 'Официальная страница расписания недоступна']
-        );
-        console.error(`[schedule] Official schedule page: ${error?.message || error}`);
-        return { refreshed: false, error: error?.message || 'Официальная страница расписания недоступна' };
-      }
-      console.info(`[schedule] Official links found: ${links.length}/${INSTITUTES.length}`);
-      const byName = new Map(links.map(item => [item.name, item]));
-      for (const instituteName of INSTITUTES) {
-        const item = byName.get(instituteName);
-        if (!item) {
-          await client.query(
-            "INSERT INTO schedule_catalog_institutes (institute_name,status,error,updated_at) VALUES ($1,'error',$2,now()) " +
-            "ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
-            [instituteName, 'На официальной странице не найдена ссылка на файл института']
-          );
-          continue;
-        }
-        try {
-          const book = await loadWorkbook(item.url);
-          const groups = extractGroups(book);
-          if (!groups.length) throw new Error('В файле не найдены учебные группы');
-          const parsedGroups = [];
-          for (const group of groups) {
-            const parsed = extractGroupSubjects(book, group);
-            parsedGroups.push({ group, subjects: parsed.subjects, lessons: parsed.lessons });
-          }
-          if (!parsedGroups.some(group => group.subjects.length || group.lessons.length)) {
-            throw new Error('Файл прочитан, но расписание групп не распознано');
-          }
-          await client.query('BEGIN');
-          await client.query(
-            "INSERT INTO schedule_catalog_institutes (institute_name,source_url,status,error,synced_at,group_count,updated_at) " +
-            "VALUES ($1,$2,'ready',NULL,now(),$3,now()) ON CONFLICT (institute_name) DO UPDATE SET " +
-            "source_url=EXCLUDED.source_url,status='ready',error=NULL,synced_at=now(),group_count=EXCLUDED.group_count,updated_at=now()",
-            [instituteName, item.url, parsedGroups.length]
-          );
-          await client.query('DELETE FROM schedule_catalog_groups WHERE institute_name=$1', [instituteName]);
-          for (const group of parsedGroups) {
-            await client.query(
-              "INSERT INTO schedule_catalog_groups (institute_name,group_code,subjects,lessons,updated_at) VALUES ($1,$2,$3::jsonb,$4::jsonb,now())",
-              [instituteName, group.group, JSON.stringify(group.subjects), JSON.stringify(group.lessons)]
-            );
-          }
-          await client.query('COMMIT');
-          workbookCache.delete(item.url);
-          console.info(`[schedule] ${instituteName}: saved ${parsedGroups.length} groups`);
-        } catch (error) {
-          console.error(`[schedule] ${instituteName}: ${error?.message || error}`);
-          workbookCache.delete(item.url);
-          await client.query('ROLLBACK').catch(() => {});
-          await client.query(
-            "INSERT INTO schedule_catalog_institutes (institute_name,source_url,status,error,updated_at) VALUES ($1,$2,'error',$3,now()) " +
-            "ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
-            [instituteName, item.url, error?.message || 'Неизвестная ошибка чтения файла']
-          );
-        }
-      }
-      return { refreshed: true };
-    } finally {
-      if (locked) await client.query("SELECT pg_advisory_unlock(hashtext($1))", ['misis-schedule-catalog-refresh']).catch(() => {});
-      client.release();
-    }
-  })().finally(() => { refreshPromise = null; });
-  return refreshPromise;
-}
-
-export async function getScheduleCatalog(pool) {
-  const institutes = await readCatalog(pool);
-  const lastAttempt = institutes.reduce((max, item) => Math.max(max, item.updated_at ? new Date(item.updated_at).getTime() : 0), 0);
-  const stale = !lastAttempt || Date.now() - lastAttempt > SIX_HOURS || institutes.some(item => item.status === 'pending');
-  if (stale) void refreshScheduleCatalog(pool).catch(error => console.error('Schedule catalog refresh failed:', error));
-  return { institutes, refreshing: Boolean(refreshPromise), stale };
-}
-
-export async function importGroupSchedule(pool, institute, group) {
+export async function importGroupSchedule(_pool, institute, group) {
+  const data = await readStaticCatalog();
+  const item = data.institutes.find(x => x.name === institute);
+  if (!item) throw new Error('Для этого института пока нет локально сохранённого файла расписания.');
   const canonical = canonicalGroup(group);
-  const { rows } = await pool.query(
-    "SELECT i.source_url AS source,g.subjects,g.lessons FROM schedule_catalog_groups g " +
-    "JOIN schedule_catalog_institutes i USING (institute_name) " +
-    "WHERE g.institute_name=$1 AND g.group_code=$2",
-    [institute, canonical]
-  );
-  if (!rows.length) throw new Error('Группа не найдена в сохранённом каталоге. Возможно, обновление ещё не завершилось.');
-  const subjects = Array.isArray(rows[0].subjects) ? rows[0].subjects : [];
-  const lessons = Array.isArray(rows[0].lessons) ? rows[0].lessons : [];
-  if (!subjects.length || !lessons.length) throw new Error('Группа найдена, но занятия в её листе не распознаны. Старое расписание не изменено.');
-  return { institute, group: canonical, source: rows[0].source, subjects, lessons };
+  const found = item.groups.find(x => canonicalGroup(x.code) === canonical);
+  if (!found) throw new Error('Группа не найдена в локальном каталоге этого института.');
+  const subjects = Array.isArray(found.subjects) ? found.subjects : [];
+  const lessons = Array.isArray(found.lessons) ? found.lessons : [];
+  if (!subjects.length || !lessons.length) throw new Error('В файле найдена группа, но расписание занятий не распознано. Старые данные не изменены.');
+  return { institute, group: found.code, source: item.source, subjects, lessons };
 }
