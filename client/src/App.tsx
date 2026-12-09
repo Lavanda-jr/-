@@ -297,7 +297,10 @@ function ReminderForm({ onDone, onCancel, initial }: { onDone: () => void; onCan
     <input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} className={field} />
     {err && <p className="text-sm text-red-500">{err}</p>}
     <button disabled={busy} onClick={submit} className="w-full rounded-xl bg-accent py-3 font-medium text-white disabled:opacity-50">{busy ? 'Сохраняю…' : initial ? 'Сохранить изменения' : 'Создать напоминание'}</button>
-    {initial && initial.id !== 'new' && <button disabled={busy} onClick={async () => { if (!confirm('Удалить напоминание?')) return; setBusy(true); try { await api('/reminders/' + initial.id, { method: 'DELETE' }); haptic('success'); onDone(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } }} className="w-full py-2 text-sm text-red-500">Удалить напоминание</button>}
+    {initial && initial.id !== 'new' && <div className="space-y-2">
+      {initial.scheduled_at && new Date(initial.scheduled_at) <= new Date() && !initial.read_at && <button disabled={busy} onClick={async () => { setBusy(true); try { await api('/notifications/' + initial.id + '/read', { method: 'PATCH' }); haptic('success'); onDone(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } }} className="w-full rounded-xl border border-line py-3 text-sm">Отметить как выполненное</button>}
+      <button disabled={busy} onClick={async () => { if (!confirm('Удалить напоминание?')) return; setBusy(true); try { await api('/reminders/' + initial.id, { method: 'DELETE' }); haptic('success'); onDone(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } }} className="w-full py-2 text-sm text-red-500">Удалить напоминание</button>
+    </div>}
   </div>;
 }
 
@@ -319,7 +322,7 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onEditReminder }
     try {
       await api('/notifications/' + id + '/read', { method: 'PATCH' });
       setItems(prev => prev.map(x => x.id === id ? { ...x, read_at: new Date().toISOString() } : x));
-      onUnreadChange(Math.max(0, items.filter(x => !x.read_at).length - 1));
+      onUnreadChange(Math.max(0, items.filter(x => !x.read_at && (!x.scheduled_at || new Date(x.scheduled_at) <= new Date())).length - 1));
     } catch (e: any) { setError(e.message); }
   };
   const openItem = async (item: NotificationItem) => {
@@ -334,7 +337,7 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onEditReminder }
   const markAll = async () => {
     try {
       await api('/notifications/read-all', { method: 'PATCH' });
-      setItems(prev => prev.map(x => ({ ...x, read_at: x.read_at || new Date().toISOString() })));
+      setItems(prev => prev.map(x => !x.scheduled_at || new Date(x.scheduled_at) <= new Date() ? ({ ...x, read_at: x.read_at || new Date().toISOString() }) : x));
       onUnreadChange(0);
     } catch (e: any) { setError(e.message); }
   };
