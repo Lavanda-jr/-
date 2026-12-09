@@ -37,6 +37,19 @@ const SUBJECT_LABELS: Record<string, string> = {
   'Финансовая математика': 'Фин. матем.',
   'Иностранный язык': 'Иностр. язык',
   'История России': 'История',
+  'Математический анализ': 'Мат. анализ',
+  'Линейная алгебра и аналитическая геометрия': 'Лин. алгебра',
+  'Линейная алгебра': 'Лин. алгебра',
+  'Дискретная математика': 'Дискр. матем.',
+  'Теория вероятностей и математическая статистика': 'Теор. вероятн.',
+  'Экономическая теория': 'Экон. теория',
+  'Микроэкономика': 'Микроэкон.',
+  'Макроэкономика': 'Макроэкон.',
+  'История экономических учений': 'Ист. экон. учений',
+  'Философия': 'Философия',
+  'Правоведение': 'Право',
+  'Физика': 'Физика',
+  'Химия': 'Химия',
 };
 const subjectLabel = (name: string) => SUBJECT_LABELS[name] ?? name;
 
@@ -413,11 +426,11 @@ function Cal({ onOpen, onCreateHomework, onLessonHomework, onCreateEvent, isAdmi
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
-            {schedule?.lessons.some(lesson => weekdayIndex(lesson.weekday) === new Date(key(d) + 'T12:00:00').getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === (academicWeekNumber(new Date(key(d) + 'T12:00:00')) % 2 ? 'upper' : 'lower')) && (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/70' : 'bg-sky-500'}`} />}
+
           </span>
         </button>))}</div>
       <div className="mt-6">
-        <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">{selectedDate.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><button onClick={() => onCreateHomework(sel)} className={primaryActionClass}>＋ ДЗ</button></div>
+        <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">{selectedDate.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><button onClick={() => onCreateHomework(sel)} className={primaryActionClass}>＋ Задание</button></div>
         {schedule?.schedule_group && <div className="mb-3 space-y-2">
           <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
             <span className="px-2 text-xs font-medium text-muted">{weekType === 'upper' ? 'Верхняя неделя' : 'Нижняя неделя'}</span>
