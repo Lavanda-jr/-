@@ -163,16 +163,18 @@ export async function getScheduleCatalog() {
   if (catalogCache.data && Date.now() - catalogCache.at < 10 * 60 * 1000) return catalogCache.data;
   const links = await officialLinks();
   const institutes = [];
-  // Parse files one at a time: Excel workbooks can be memory-heavy on a small instance.
-  for (const item of links) {
-    try {
-      const book = await loadWorkbook(item.url);
-      institutes.push({ name: item.name, groups: extractGroups(book), source: item.url });
-    } catch {
-      institutes.push({ name: item.name, groups: [], error: 'Файл пока не удалось прочитать' });
-    } finally {
-      workbookCache.clear();
-    }
+  // Parse at most two workbooks concurrently: Excel files can be memory-heavy on a small instance.
+  for (let i = 0; i < links.length; i += 2) {
+    const batch = await Promise.all(links.slice(i, i + 2).map(async item => {
+      try {
+        const book = await loadWorkbook(item.url);
+        return { name: item.name, groups: extractGroups(book), source: item.url };
+      } catch {
+        return { name: item.name, groups: [], error: 'Файл пока не удалось прочитать' };
+      }
+    }));
+    institutes.push(...batch);
+    workbookCache.clear();
   }
   catalogCache = { at: Date.now(), data: institutes };
   return institutes;
