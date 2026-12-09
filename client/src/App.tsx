@@ -405,6 +405,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
   const [schedule, setSchedule] = useState<ScheduleState | null>(null);
   const [eventError, setEventError] = useState('');
   const [subgroupFilter, setSubgroupFilter] = useState<'all' | '1' | '2'>('all');
+  const [lessonSubjectFilter, setLessonSubjectFilter] = useState('all');
   useEffect(() => {
     const last = new Date(m.getFullYear(), m.getMonth() + 1, 0);
     const from = iso(m), to = iso(last);
@@ -442,8 +443,9 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
     weekdayIndex(lesson.weekday) === date.getDay() &&
     (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === weekTypeForDate(date)) &&
     (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter)
-  ).sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
-  const dayLessons = lessonsForDate(selectedDate);
+  ).filter(lesson => lessonSubjectFilter === 'all' || lesson.subject === lessonSubjectFilter).sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
+  const lessonSubjects = [...new Set((schedule?.lessons ?? []).map(lesson => lesson.subject).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
+  const dayLessons = lessonsForDate(selectedDate).filter(lesson => lessonSubjectFilter === 'all' || lesson.subject === lessonSubjectFilter);
   const dayItems = items.filter(h => h.due_date === sel);
   const dayEvents = events.filter(event => iso(new Date(event.scheduled_at)) === sel);
   const hideEvent = async (id: string) => {
@@ -480,6 +482,13 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         {schedule?.schedule_group && <div className="mb-3 space-y-2">
           <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
             <span className="px-2 text-xs font-medium text-muted">{weekType === 'upper' ? 'Верхняя неделя' : 'Нижняя неделя'}</span>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
+            <label htmlFor="calendar-subject-filter" className="px-2 text-xs font-medium text-muted">Предмет</label>
+            <select id="calendar-subject-filter" value={lessonSubjectFilter} onChange={e => setLessonSubjectFilter(e.target.value)} className="max-w-[65%] rounded-lg border border-line bg-bg px-3 py-2 text-sm">
+              <option value="all">Все предметы</option>
+              {lessonSubjects.map(subject => <option key={subject} value={subject}>{subjectLabel(subject)}</option>)}
+            </select>
           </div>
           <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
             <span className="px-2 text-xs font-medium text-muted">Подгруппа</span>
@@ -583,7 +592,7 @@ function ReminderForm({ onDone, onCancel, initial, isAdmin }: { onDone: () => vo
   };
   return <div className="fade space-y-3">
     <div className="flex items-center gap-3"><button onClick={onCancel} className="text-accent">‹ Назад</button><h1 className="text-3xl font-semibold tracking-tight">Напоминание</h1></div>
-    <p className="text-sm text-muted">{isAdmin ? 'Общее напоминание: его получат все участники текущей группы.' : 'Личное напоминание — его увидишь только ты.'}</p>
+    <p className="text-sm text-muted">Общее напоминание получат все участники группы в приложении и в личном чате бота. Чтобы бот мог написать участнику, ему нужно хотя бы один раз нажать Start в чате с ботом.</p>
     <input value={title} onChange={e => setTitle(e.target.value)} maxLength={120} placeholder="О чём напомнить?" className={field} />
     <textarea value={body} onChange={e => setBody(e.target.value)} maxLength={1000} rows={4} placeholder="Подробности (необязательно)" className={field + ' resize-none'} />
     <label className="block text-sm text-muted">Когда напомнить</label>
@@ -653,7 +662,7 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
     </div>
     <div className="mb-4 flex gap-2">
       {isAdmin && <button onClick={onCreateEvent} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium active:bg-line/60">＋ Общее событие</button>}
-      <button onClick={onCreate} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium active:bg-line/60">＋ {isAdmin ? 'Общее напоминание' : 'Личное напоминание'}</button>
+      {isAdmin && <button onClick={onCreate} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium active:bg-line/60">＋ Общее напоминание</button>}
     </div>
     <div className="mb-4 flex rounded-xl border border-line bg-card p-1">
       {([['events','События'],['reminders','Напоминания']] as const).map(([key,title]) => <button key={key} onClick={() => setFilter(key)} className={`flex-1 rounded-lg py-2 text-sm ${filter===key?'bg-accent text-white':'text-muted'}`}>{title}</button>)}

@@ -146,3 +146,12 @@ CREATE INDEX IF NOT EXISTS schedule_catalog_group_search
 CREATE INDEX IF NOT EXISTS notifications_group_events_date
   ON notifications(group_id, scheduled_at)
   WHERE type='group_event';
+
+
+-- Доставка общих напоминаний в личные чаты Telegram.
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS telegram_sent_at TIMESTAMPTZ;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS telegram_attempts INT NOT NULL DEFAULT 0;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS telegram_last_error TEXT;
+CREATE INDEX IF NOT EXISTS notifications_telegram_due
+  ON notifications(scheduled_at, id)
+  WHERE type='custom_reminder' AND broadcast_id IS NOT NULL AND telegram_sent_at IS NULL;

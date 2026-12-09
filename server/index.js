@@ -200,7 +200,7 @@ app.get('/api/notifications', wrap(async (req, res) => {
   res.json({ items: rows, unread });
 }));
 
-app.post('/api/reminders', wrap(async (req, res) => {
+app.post('/api/reminders', adminOnly, wrap(async (req, res) => {
   const data = z.object({
     title: z.string().trim().min(1).max(120),
     body: z.string().trim().max(1000).default(''),
@@ -210,25 +210,15 @@ app.post('/api/reminders', wrap(async (req, res) => {
   if (!Number.isFinite(scheduled.getTime()) || scheduled <= new Date()) {
     return res.status(400).json({ error: 'Время напоминания должно быть в будущем' });
   }
-  let rows;
-  if (req.role === 'admin') {
-    const broadcastId = crypto.randomUUID();
-    ({ rows } = await pool.query(
-      `INSERT INTO notifications (group_id, user_id, created_by, broadcast_id, type, title, body, scheduled_at)
-       SELECT $1, m.user_id, $2, $3, 'custom_reminder', $4, $5, $6
-       FROM memberships m WHERE m.group_id=$1
-       RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
-      [req.gid, req.user.id, broadcastId, data.title, data.body, scheduled]
-    ));
-  } else {
-    ({ rows } = await pool.query(
-      `INSERT INTO notifications (group_id, user_id, created_by, type, title, body, scheduled_at)
-       VALUES ($1,$2,$2,'custom_reminder',$3,$4,$5)
-       RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
-      [req.gid, req.user.id, data.title, data.body, scheduled]
-    ));
-  }
-  res.status(201).json(rows[0]);
+  const broadcastId = crypto.randomUUID();
+  const { rows } = await pool.query(
+    `INSERT INTO notifications (group_id, user_id, created_by, broadcast_id, type, title, body, scheduled_at)
+     SELECT $1, m.user_id, $2, $3, 'custom_reminder', $4, $5, $6
+     FROM memberships m WHERE m.group_id=$1
+     RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
+    [req.gid, req.user.id, broadcastId, data.title, data.body, scheduled]
+  );
+  res.status(201).json({ created: rows.length, scheduled_at: scheduled.toISOString() });
 }));
 app.get('/api/events', wrap(async (req, res) => {
   const query = z.object({
@@ -293,7 +283,7 @@ app.patch('/api/notifications/read-all', wrap(async (req, res) => {
   await pool.query(`UPDATE notifications SET read_at=now() WHERE user_id=$1 AND (group_id=$2 OR (type='custom_reminder' AND created_by=user_id AND broadcast_id IS NULL)) AND read_at IS NULL AND (type <> 'custom_reminder' OR scheduled_at IS NULL OR scheduled_at <= now())`, [req.user.id, req.gid]);
   res.json({ ok: true });
 }));
-app.put('/api/reminders/:id', wrap(async (req, res) => {
+app.put('/api/reminders/:id', adminOnly, wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное напоминание' });
   const data = z.object({
@@ -312,7 +302,7 @@ app.put('/api/reminders/:id', wrap(async (req, res) => {
   if (!rows.length) return res.status(404).json({ error: 'Напоминание не найдено' });
   res.json(rows[0]);
 }));
-app.delete('/api/reminders/:id', wrap(async (req, res) => {
+app.delete('/api/reminders/:id', adminOnly, wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное напоминание' });
   const result = await pool.query(
@@ -623,6 +613,67 @@ app.use('/api', (err, _req, res, _next) => {
   if (err instanceof z.ZodError) return res.status(400).json({ error: err.issues.map(i => i.message).join('; ') });
   console.error(err); res.status(500).json({ error: 'Ошибка сервера' });
 });
+
+
+// ---- Доставка общих напоминаний в Telegram ----
+// Каждый участник должен предварительно открыть личный чат с ботом и нажать Start.
+async function deliverDueReminders() {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const lock = await client.query('SELECT pg_try_advisory_xact_lock(7281946301) AS locked');
+    if (!lock.rows[0]?.locked) { await client.query('ROLLBACK'); return; }
+    const { rows } = await client.query(
+      `SELECT n.id, n.user_id, n.title, n.body, g.name AS group_name
+       FROM notifications n
+       JOIN groups g ON g.id=n.group_id
+       WHERE n.type='custom_reminder' AND n.broadcast_id IS NOT NULL
+         AND n.telegram_sent_at IS NULL AND n.telegram_attempts < 8
+         AND n.scheduled_at <= now()
+       ORDER BY n.scheduled_at, n.id
+       LIMIT 40
+       FOR UPDATE OF n SKIP LOCKED`
+    );
+    for (const reminder of rows) {
+      let sent = false;
+      let errorText = '';
+      try {
+        const response = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: String(reminder.user_id),
+            text: `🔔 Напоминание группы «${reminder.group_name}»\\n\\n${reminder.title}${reminder.body ? '\\n\\n' + reminder.body : ''}`
+          })
+        });
+        const payload = await response.json().catch(() => ({}));
+        sent = response.ok && payload.ok === true;
+        if (!sent) errorText = payload.description || `Telegram API: HTTP ${response.status}`;
+      } catch (error) {
+        errorText = error?.message || 'Не удалось связаться с Telegram';
+      }
+      const attempts = reminder.telegram_attempts + 1;
+      // 403 means the user has not started the bot or has blocked it; retrying cannot fix this.
+      const terminal = /blocked|bot can't initiate conversation|user is deactivated|chat not found/i.test(errorText);
+      await client.query(
+        `UPDATE notifications
+         SET telegram_sent_at=CASE WHEN $2 OR $4 THEN now() ELSE telegram_sent_at END,
+             telegram_attempts=$3,
+             telegram_last_error=$5
+         WHERE id=$1`,
+        [reminder.id, sent, terminal ? 8 : attempts, terminal, sent ? null : errorText.slice(0, 500)]
+      );
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[reminders] Telegram delivery failed:', error?.message || error);
+  } finally {
+    client.release();
+  }
+}
+setInterval(() => { deliverDueReminders().catch(error => console.error('[reminders] worker error:', error)); }, 15_000);
+setTimeout(() => { deliverDueReminders().catch(error => console.error('[reminders] worker error:', error)); }, 2_000);
 
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../client/dist');
 if (fs.existsSync(dist)) { app.use(express.static(dist)); app.get('*', (_q, r) => r.sendFile(path.join(dist, 'index.html'))); }
