@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 const tg = (window as any).Telegram?.WebApp;
-type HW = { id: number; subject_id: number; subject_name: string; due_date: string; description: string; teacher?: string | null; link?: string | null; author: string; created_by: string };
+type HW = { id: number; subject_id: number; subject_name: string; due_date: string; description: string; teacher?: string | null; link?: string | null; author: string; created_by: string; progress_status?: Exclude<ProgressStatus, 'not_started'> | null };
 type Subject = { id: number; name: string };
 type ProgressStatus = 'not_started' | 'in_progress' | 'done';
 const PROGRESS_LABEL: Record<ProgressStatus, string> = {
@@ -40,6 +40,7 @@ function List({ items, onOpen }: { items: HW[]; onOpen: (h: HW) => void }) {
           <button key={h.id} onClick={() => onOpen(h)} className="block w-full px-4 py-3 text-left active:bg-line/60">
             <div><span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">{h.subject_name}</span></div>
             <div className="mt-0.5 line-clamp-2 text-[15px] leading-snug">{h.description}</div>
+            {h.progress_status && <div className={`mt-2 text-xs font-medium ${h.progress_status === 'done' ? 'text-emerald-600' : 'text-amber-600'}`}>{PROGRESS_LABEL[h.progress_status]}</div>}
           </button>))}
       </div>
     </section>))}</div>;
