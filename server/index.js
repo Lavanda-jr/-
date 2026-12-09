@@ -164,7 +164,9 @@ app.get('/api/homework', wrap(async (req, res) => {
     p.push(subjectId); where.push(`h.subject_id = ${p.length}`);
   }
   if (q) { p.push(`%${String(q).trim().slice(0, 100)}%`); where.push(`(h.description ILIKE ${p.length} OR s.name ILIKE ${p.length} OR COALESCE(h.teacher, '') ILIKE ${p.length})`); }
-  res.json((await pool.query(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY h.due_date, h.id LIMIT 500`, p)).rows);
+  const listSelect = `SELECT h.*, s.name AS subject_name, u.first_name AS author, hp.status AS progress_status FROM homework h JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by LEFT JOIN homework_progress hp ON hp.homework_id=h.id AND hp.user_id=${p.length + 1}`;
+  p.push(req.user.id);
+  res.json((await pool.query(`${listSelect} WHERE ${where.join(' AND ')} ORDER BY h.due_date, h.id LIMIT 500`, p)).rows);
 }));
 
 // Личный статус выполнения: доступен только участнику конкретной группы.
