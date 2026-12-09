@@ -288,7 +288,7 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate }: { rev: number;
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
   }, [onUnreadChange, rev]);
-  useEffect(load, [load]);
+  useEffect(() => { load(); const timer = setInterval(load, 30000); return () => clearInterval(timer); }, [load]);
   const markRead = async (id: string) => {
     try {
       await api('/notifications/' + id + '/read', { method: 'PATCH' });
@@ -326,7 +326,7 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate }: { rev: number;
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{item.title}</span>
               <span className="mt-1 block text-sm text-muted">{item.body}</span>
-              <span className="mt-2 block text-xs text-muted">{new Date(item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+              <span className="mt-2 block text-xs text-muted">{(item.scheduled_at ? 'Напомнить: ' : '') + new Date(item.scheduled_at || item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
             </span>
           </div>
         </button>)}
