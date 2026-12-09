@@ -87,9 +87,9 @@ function extractGroupSubjects(book, group) {
         groupColumns.push(ci); groupRow = ri;
       }
     }));
-    const sheetIsGroup = canonicalGroup(sheetName) === target;
-    if (!groupColumns.length && !sheetIsGroup) continue;
-    if (sheetIsGroup) groupColumns = rows[0]?.map((_, i) => i) ?? [];
+    const sheetIsGroup = isGroup(sheetName) && [...sheetName.matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target);
+    groupColumns = [...new Set(groupColumns)];\n    if (!groupColumns.length && !sheetIsGroup) continue;
+    if (sheetIsGroup) groupColumns = [...new Set(rows.flatMap(row => row.map((_, i) => i)))];
     for (let ri = Math.max(0, groupRow + 1); ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
       for (const ci of groupColumns) {
