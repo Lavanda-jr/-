@@ -3,6 +3,12 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 const tg = (window as any).Telegram?.WebApp;
 type HW = { id: number; subject_id: number; subject_name: string; due_date: string; description: string; teacher?: string | null; link?: string | null; author: string; created_by: string };
 type Subject = { id: number; name: string };
+type ProgressStatus = 'not_started' | 'in_progress' | 'done';
+const PROGRESS_LABEL: Record<ProgressStatus, string> = {
+  not_started: 'Не начинал',
+  in_progress: 'В процессе',
+  done: 'Выполнено',
+};
 type User = { id: string; first_name: string; last_name?: string; username?: string; role: 'admin' | 'user'; is_active: boolean };
 type Tab = 'home' | 'cal' | 'all' | 'add' | 'me';
 
@@ -113,6 +119,27 @@ function Form({ subjects, initial, onDone }: { subjects: Subject[]; initial?: HW
 }
 
 function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Role; onEdit: () => void; onDeleted: () => void }) {
+  const [progress, setProgress] = useState<ProgressStatus>('not_started');
+  const [progressBusy, setProgressBusy] = useState(false);
+  const [progressError, setProgressError] = useState('');
+  useEffect(() => {
+    let active = true;
+    api<{ status: ProgressStatus }>(`/homework/${h.id}/progress`)
+      .then(r => { if (active) setProgress(r.status); })
+      .catch(e => { if (active) setProgressError(e.message); });
+    return () => { active = false; };
+  }, [h.id]);
+  const changeProgress = async (status: ProgressStatus) => {
+    setProgressBusy(true); setProgressError('');
+    try {
+      const result = await api<{ status: ProgressStatus }>(`/homework/${h.id}/progress`, {
+        method: 'PUT', body: JSON.stringify({ status })
+      });
+      setProgress(result.status); haptic('success');
+    } catch (e: any) {
+      setProgressError(e.message); haptic('error');
+    } finally { setProgressBusy(false); }
+  };
   const can = role !== 'member' || String(h.created_by) === String(me.id);
   const del = () => tg?.showConfirm('Удалить задание?', async (ok: boolean) => { if (ok) { await api(`/homework/${h.id}`, { method: 'DELETE' }); onDeleted(); } });
   return <div className="fade">
@@ -121,6 +148,16 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
     <p className="mt-5 whitespace-pre-wrap text-[17px] leading-relaxed">{h.description}</p>
     {h.teacher && <p className="mt-5 text-sm text-muted">Преподаватель: {h.teacher}</p>}
     {h.link && <button onClick={() => tg?.openLink(h.link)} className="mt-3 block text-accent">Материалы ↗</button>}
+    <div className="mt-7 rounded-2xl border border-line bg-card p-4">
+      <div className="mb-2 text-sm font-medium">Мой прогресс</div>
+      <select value={progress} disabled={progressBusy} onChange={e => changeProgress(e.target.value as ProgressStatus)}
+        className="w-full rounded-xl border border-line bg-bg px-3 py-3">
+        <option value="not_started">Не начинал</option>
+        <option value="in_progress">В процессе</option>
+        <option value="done">Выполнено</option>
+      </select>
+      {progressError && <p className="mt-2 text-sm text-red-500">{progressError}</p>}
+    </div>
     <p className="mt-6 text-xs text-muted">Добавил(а): {h.author}</p>
     {can && <div className="mt-8 flex gap-3">
       <button onClick={onEdit} className="flex-1 rounded-xl border border-line bg-card py-3">Изменить</button>
