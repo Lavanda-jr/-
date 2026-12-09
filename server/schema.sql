@@ -1,10 +1,11 @@
 CREATE TABLE IF NOT EXISTS users (
   id BIGINT PRIMARY KEY,               -- Telegram user id
-  first_name TEXT NOT NULL, last_name TEXT, username TEXT,
+  first_name TEXT NOT NULL, last_name TEXT, username TEXT, display_name TEXT,
   role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin','user')),
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT;
 CREATE TABLE IF NOT EXISTS subjects (
   id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE,
   created_by BIGINT REFERENCES users(id)
