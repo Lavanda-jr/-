@@ -73,13 +73,13 @@ function List({ items, subjects, onOpen }: { items: HW[]; subjects: Subject[]; o
 const primaryActionClass = 'shrink-0 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-accent/30 active:scale-95';
 
 function All({ subjects, groupId, onOpen, onCreate, rev }: { subjects: Subject[]; groupId: number; onOpen: (h: HW) => void; onCreate: () => void; rev: number }) {
-  const [q, setQ] = useState(''), [sub, setSub] = useState(0), [from, setFrom] = useState(''), [items, setItems] = useState<HW[]>([]);
+  const [q, setQ] = useState(''), [sub, setSub] = useState(0), [from, setFrom] = useState(''), [items, setItems] = useState<HW[]>([]), [loadError, setLoadError] = useState('');
   useEffect(() => { setSub(0); }, [groupId]);
   useEffect(() => {
     let active = true;
-    setItems([]);
+    setItems([]); setLoadError('');
     const p = new URLSearchParams(); if (q) p.set('q', q); if (sub) p.set('subject', String(sub)); if (from) p.set('from', from);
-    const t = setTimeout(() => api<HW[]>('/homework?' + p).then(result => { if (active) setItems(result); }).catch(() => {}), 250);
+    const t = setTimeout(() => api<HW[]>('/homework?' + p).then(result => { if (active) setItems(result); }).catch((error: Error) => { if (active) setLoadError(error.message || 'Не удалось загрузить задания'); }), 250);
     return () => { active = false; clearTimeout(t); };
   }, [q, sub, from, rev, groupId]);
   return <div>
@@ -96,6 +96,7 @@ function All({ subjects, groupId, onOpen, onCreate, rev }: { subjects: Subject[]
       <label className="flex items-center gap-2">Срок от <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" /></label>
       {from && <button type="button" onClick={() => setFrom('')} className="text-accent">Сбросить</button>}
     </div>
+    {loadError && <p role="alert" className="mb-3 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-500">Не удалось загрузить задания: {loadError}</p>}
     <List items={items} subjects={subjects} onOpen={onOpen} />
   </div>;
 }
@@ -435,12 +436,13 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
   const [sel, setSel] = useState(iso(new Date())), [items, setItems] = useState<HW[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [schedule, setSchedule] = useState<ScheduleState | null>(null);
-  const [eventError, setEventError] = useState('');
+  const [eventError, setEventError] = useState(''), [homeworkError, setHomeworkError] = useState('');
   const [subgroupFilter, setSubgroupFilter] = useState<'all' | '1' | '2'>('all');
   useEffect(() => {
     const last = new Date(m.getFullYear(), m.getMonth() + 1, 0);
     const from = iso(m), to = iso(last);
-    api<HW[]>(`/homework?from=${from}&to=${to}`).then(setItems).catch(() => {});
+    setHomeworkError('');
+    api<HW[]>(`/homework?from=${from}&to=${to}`).then(setItems).catch((error: Error) => setHomeworkError(error.message || 'Не удалось загрузить задания'));
     api<CalendarEvent[]>(`/events?from=${from}&to=${to}`).then(setEvents).catch(() => {});
   }, [m, rev]);
   useEffect(() => { api<ScheduleState>('/schedule/current').then(setSchedule).catch(() => {}); }, [rev]);
@@ -499,7 +501,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
       </div>
       <div className="grid grid-cols-7 text-center text-xs text-muted">{['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => <div key={d} className="py-2">{d}</div>)}</div>
       <div className="grid grid-cols-7 gap-y-1">{cells.map((d, i) => d === null ? <div key={i} /> : (
-        <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : lessonsForDate(new Date(key(d) + 'T12:00:00')).length ? 'bg-sky-500/10 font-medium text-sky-700 dark:text-sky-300' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
+        <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : lessonsForDate(new Date(key(d) + 'T12:00:00')).length ? 'bg-sky-500/5 font-medium text-sky-700/70 dark:text-sky-300/70' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-pink-500'}`} />}
@@ -522,10 +524,11 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         {dayLessons.length > 0 && <section className="mb-4">
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
           <div className="space-y-2">{dayLessons.map((lesson, i) => <button type="button" key={lesson.id ?? i} onClick={() => onLessonHomework(sel, lesson.subject)} className="block w-full rounded-xl border border-line bg-card px-3 py-3 text-left active:bg-line/60">
-            <div className="text-xs font-medium text-sky-600">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>{lesson.lesson_type && <div className="mt-1 text-xs font-medium text-accent">{lesson.lesson_type}</div>}{lesson.subgroup && lesson.subgroup !== 'both' && <div className="mt-1 text-xs text-muted">Подгруппа {lesson.subgroup}</div>}
+            <div className="text-xs font-medium text-sky-700/70">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>{lesson.lesson_type && <div className="mt-1 text-xs font-medium text-accent">{lesson.lesson_type}</div>}{lesson.subgroup && lesson.subgroup !== 'both' && <div className="mt-1 text-xs text-muted">Подгруппа {lesson.subgroup}</div>}
             {(lesson.teacher || lesson.room) && <div className="mt-1 text-xs text-muted">{lesson.room}</div>}
           </button>)}</div>
         </section>}
+        {homeworkError && <p role="alert" className="mb-2 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-500">Не удалось загрузить задания: {homeworkError}</p>}
         {eventError && <p className="mb-2 text-sm text-red-500">{eventError}</p>}
         {dayEvents.map(event => <div key={event.id} className="mb-3 rounded-2xl border border-line bg-card p-4">
           <div className="text-xs font-medium text-pink-600 dark:text-pink-400">СОБЫТИЕ · {new Date(event.scheduled_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
