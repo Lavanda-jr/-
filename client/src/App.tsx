@@ -592,7 +592,7 @@ function ReminderForm({ onDone, onCancel, initial, isAdmin }: { onDone: () => vo
   };
   return <div className="fade space-y-3">
     <div className="flex items-center gap-3"><button onClick={onCancel} className="text-accent">‹ Назад</button><h1 className="text-3xl font-semibold tracking-tight">Напоминание</h1></div>
-    <p className="text-sm text-muted">Общее напоминание получат все участники группы в приложении и в личном чате бота. Чтобы бот мог написать участнику, ему нужно хотя бы один раз нажать Start в чате с ботом.</p>
+    <p className="text-sm text-muted">{isAdmin ? 'Общее напоминание получат все участники группы в приложении и в личном чате бота. Чтобы бот мог написать участнику, ему нужно хотя бы один раз нажать Start в чате с ботом.' : 'Личное напоминание — его увидишь только ты.'}</p>
     <input value={title} onChange={e => setTitle(e.target.value)} maxLength={120} placeholder="О чём напомнить?" className={field} />
     <textarea value={body} onChange={e => setBody(e.target.value)} maxLength={1000} rows={4} placeholder="Подробности (необязательно)" className={field + ' resize-none'} />
     <label className="block text-sm text-muted">Когда напомнить</label>
@@ -662,7 +662,7 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
     </div>
     <div className="mb-4 flex gap-2">
       {isAdmin && <button onClick={onCreateEvent} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium active:bg-line/60">＋ Общее событие</button>}
-      {isAdmin && <button onClick={onCreate} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium active:bg-line/60">＋ Общее напоминание</button>}
+      <button onClick={onCreate} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium active:bg-line/60">＋ {isAdmin ? 'Общее напоминание' : 'Личное напоминание'}</button>
     </div>
     <div className="mb-4 flex rounded-xl border border-line bg-card p-1">
       {([['events','События'],['reminders','Напоминания']] as const).map(([key,title]) => <button key={key} onClick={() => setFilter(key)} className={`flex-1 rounded-lg py-2 text-sm ${filter===key?'bg-accent text-white':'text-muted'}`}>{title}</button>)}

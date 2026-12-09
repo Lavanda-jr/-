@@ -200,7 +200,7 @@ app.get('/api/notifications', wrap(async (req, res) => {
   res.json({ items: rows, unread });
 }));
 
-app.post('/api/reminders', adminOnly, wrap(async (req, res) => {
+app.post('/api/reminders', wrap(async (req, res) => {
   const data = z.object({
     title: z.string().trim().min(1).max(120),
     body: z.string().trim().max(1000).default(''),
@@ -210,15 +210,25 @@ app.post('/api/reminders', adminOnly, wrap(async (req, res) => {
   if (!Number.isFinite(scheduled.getTime()) || scheduled <= new Date()) {
     return res.status(400).json({ error: 'Время напоминания должно быть в будущем' });
   }
-  const broadcastId = crypto.randomUUID();
-  const { rows } = await pool.query(
-    `INSERT INTO notifications (group_id, user_id, created_by, broadcast_id, type, title, body, scheduled_at)
-     SELECT $1, m.user_id, $2, $3, 'custom_reminder', $4, $5, $6
-     FROM memberships m WHERE m.group_id=$1
-     RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
-    [req.gid, req.user.id, broadcastId, data.title, data.body, scheduled]
-  );
-  res.status(201).json({ created: rows.length, scheduled_at: scheduled.toISOString() });
+  let rows;
+  if (req.role === 'admin') {
+    const broadcastId = crypto.randomUUID();
+    ({ rows } = await pool.query(
+      `INSERT INTO notifications (group_id, user_id, created_by, broadcast_id, type, title, body, scheduled_at)
+       SELECT $1, m.user_id, $2, $3, 'custom_reminder', $4, $5, $6
+       FROM memberships m WHERE m.group_id=$1
+       RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
+      [req.gid, req.user.id, broadcastId, data.title, data.body, scheduled]
+    ));
+  } else {
+    ({ rows } = await pool.query(
+      `INSERT INTO notifications (group_id, user_id, created_by, type, title, body, scheduled_at)
+       VALUES ($1,$2,$2,'custom_reminder',$3,$4,$5)
+       RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
+      [req.gid, req.user.id, data.title, data.body, scheduled]
+    ));
+  }
+  res.status(201).json(rows[0]);
 }));
 app.get('/api/events', wrap(async (req, res) => {
   const query = z.object({
@@ -283,7 +293,7 @@ app.patch('/api/notifications/read-all', wrap(async (req, res) => {
   await pool.query(`UPDATE notifications SET read_at=now() WHERE user_id=$1 AND (group_id=$2 OR (type='custom_reminder' AND created_by=user_id AND broadcast_id IS NULL)) AND read_at IS NULL AND (type <> 'custom_reminder' OR scheduled_at IS NULL OR scheduled_at <= now())`, [req.user.id, req.gid]);
   res.json({ ok: true });
 }));
-app.put('/api/reminders/:id', adminOnly, wrap(async (req, res) => {
+app.put('/api/reminders/:id', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное напоминание' });
   const data = z.object({
@@ -302,7 +312,7 @@ app.put('/api/reminders/:id', adminOnly, wrap(async (req, res) => {
   if (!rows.length) return res.status(404).json({ error: 'Напоминание не найдено' });
   res.json(rows[0]);
 }));
-app.delete('/api/reminders/:id', adminOnly, wrap(async (req, res) => {
+app.delete('/api/reminders/:id', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное напоминание' });
   const result = await pool.query(
