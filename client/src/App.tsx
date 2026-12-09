@@ -346,14 +346,19 @@ function ScheduleView({ schedule }: { schedule: ScheduleState | null }) {
   </div>;
 }
 
+type CalendarEvent = { id: string; title: string; body: string; scheduled_at: string; created_at: string; read_at: string | null };
+
 function Cal({ onOpen, rev }: { onOpen: (h: HW) => void; rev: number }) {
   const [m, setM] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [sel, setSel] = useState(iso(new Date())), [items, setItems] = useState<HW[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [view, setView] = useState<'deadlines' | 'schedule'>('deadlines');
   const [schedule, setSchedule] = useState<ScheduleState | null>(null);
   useEffect(() => {
     const last = new Date(m.getFullYear(), m.getMonth() + 1, 0);
-    api<HW[]>(`/homework?from=${iso(m)}&to=${iso(last)}`).then(setItems).catch(() => {});
+    const from = iso(m), to = iso(last);
+    api<HW[]>(`/homework?from=${from}&to=${to}`).then(setItems).catch(() => {});
+    api<CalendarEvent[]>(`/events?from=${from}&to=${to}`).then(setEvents).catch(() => {});
   }, [m, rev]);
   useEffect(() => { api<ScheduleState>('/schedule/current').then(setSchedule).catch(() => {}); }, [rev]);
   const off = (m.getDay() + 6) % 7, daysInMonth = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
@@ -374,9 +379,20 @@ function Cal({ onOpen, rev }: { onOpen: (h: HW) => void; rev: number }) {
       <div className="grid grid-cols-7 text-center text-xs text-muted">{['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => <div key={d} className="py-2">{d}</div>)}</div>
       <div className="grid grid-cols-7 gap-y-1">{cells.map((d, i) => d === null ? <div key={i} /> : (
         <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
-          {d}<span className={`mt-0.5 h-1 w-1 rounded-full ${items.some(h => h.due_date === key(d)) ? (key(d) === sel ? 'bg-white' : 'bg-accent') : 'bg-transparent'}`} />
+          {d}<span className="mt-0.5 flex h-1 gap-0.5">
+            {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
+            {events.some(event => event.scheduled_at.slice(0, 10) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
+          </span>
         </button>))}</div>
-      <div className="mt-6"><List items={items.filter(h => h.due_date === sel)} onOpen={onOpen} /></div>
+      <div className="mt-6 space-y-3">
+        {events.filter(event => event.scheduled_at.slice(0, 10) === sel).map(event => <div key={event.id} className="rounded-2xl border border-line bg-card p-4">
+          <div className="text-xs font-medium text-emerald-600">СОБЫТИЕ · {new Date(event.scheduled_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
+          <div className="mt-1 font-medium">{event.title}</div>
+          {event.body && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{event.body}</p>}
+        </div>)}
+        {items.some(h => h.due_date === sel) ? <List items={items.filter(h => h.due_date === sel)} onOpen={onOpen} />
+          : !events.some(event => event.scheduled_at.slice(0, 10) === sel) ? <p className="py-12 text-center text-muted">На эту дату нет заданий и событий</p> : null}
+      </div>
     </>}
   </div>;
 }
@@ -484,7 +500,7 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
     try {
       await api('/notifications/' + id + '/read', { method: 'PATCH' });
       setItems(prev => prev.map(x => x.id === id ? { ...x, read_at: new Date().toISOString() } : x));
-      onUnreadChange(Math.max(0, items.filter(x => !x.read_at && (!x.scheduled_at || new Date(x.scheduled_at) <= new Date())).length - 1));
+      onUnreadChange(Math.max(0, items.filter(x => !x.read_at && (x.type !== 'custom_reminder' || !x.scheduled_at || new Date(x.scheduled_at) <= new Date())).length - 1));
     } catch (e: any) { setError(e.message); }
   };
   const openItem = async (item: NotificationItem) => {
@@ -522,11 +538,11 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
         {visibleItems.map(item => <button key={item.id} onClick={() => openItem(item)}
           className={`block w-full px-4 py-4 text-left ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
           <div className="flex items-start gap-3">
-            <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at || (item.scheduled_at && new Date(item.scheduled_at)>new Date()) ? 'bg-transparent' : 'bg-accent'}`} />
+            <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at || (item.type === 'custom_reminder' && item.scheduled_at && new Date(item.scheduled_at)>new Date()) ? 'bg-transparent' : 'bg-accent'}`} />
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{item.title}</span>
               <span className="mt-1 block text-sm text-muted">{item.body || (item.type==='custom_reminder'?(item.created_by && String(item.created_by)!==userId?'Напоминание от администратора':isAdmin?'Напоминание для группы':'Личное напоминание'):'')}</span>
-              <span className="mt-2 block text-xs text-muted">{item.scheduled_at ? (new Date(item.scheduled_at)>new Date()?'Запланировано на ':'Напомнить: ') : ''}{new Date(item.scheduled_at || item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+              <span className="mt-2 block text-xs text-muted">{item.type === 'custom_reminder' && item.scheduled_at ? (new Date(item.scheduled_at)>new Date()?'Запланировано на ':'Напомнить: ') : ''}{new Date(item.scheduled_at || item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
               {item.type==='custom_reminder' && (!item.created_by || String(item.created_by)===userId) && <span className="mt-1 block text-xs text-accent">Открыть и изменить →</span>}
             </span>
           </div>
