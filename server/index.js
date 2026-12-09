@@ -151,13 +151,32 @@ app.use('/api', inGroup);
 
 app.get('/api/notifications', wrap(async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, homework_id, type, title, body, created_at, read_at
-     FROM notifications WHERE user_id=$1 AND group_id=$2
+    `SELECT id, homework_id, type, title, body, created_at, scheduled_at, read_at
+     FROM notifications WHERE user_id=$1 AND group_id=$2 AND (scheduled_at IS NULL OR scheduled_at <= now())
      ORDER BY created_at DESC LIMIT 100`,
     [req.user.id, req.gid]
   );
   const unread = rows.reduce((n, item) => n + (item.read_at ? 0 : 1), 0);
   res.json({ items: rows, unread });
+}));
+
+app.post('/api/reminders', wrap(async (req, res) => {
+  const data = z.object({
+    title: z.string().trim().min(1).max(120),
+    body: z.string().trim().max(1000).default(''),
+    scheduled_at: z.string().datetime({ offset: true })
+  }).parse(req.body);
+  const scheduled = new Date(data.scheduled_at);
+  if (!Number.isFinite(scheduled.getTime()) || scheduled <= new Date()) {
+    return res.status(400).json({ error: 'Время напоминания должно быть в будущем' });
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO notifications (group_id, user_id, type, title, body, scheduled_at)
+     VALUES ($1,$2,'custom_reminder',$3,$4,$5)
+     RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
+    [req.gid, req.user.id, data.title, data.body, scheduled]
+  );
+  res.status(201).json(rows[0]);
 }));
 app.patch('/api/notifications/read-all', wrap(async (req, res) => {
   await pool.query('UPDATE notifications SET read_at=now() WHERE user_id=$1 AND group_id=$2 AND read_at IS NULL', [req.user.id, req.gid]);
