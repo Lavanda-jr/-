@@ -272,7 +272,29 @@ function Onboard({ onDone, onCancel }: { onDone: (g: Group) => void; onCancel?: 
 
 
 
-function ReminderForm({ onDone, onCancel, initial }: { onDone: () => void; onCancel: () => void; initial?: NotificationItem }) {
+function EventForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const [title, setTitle] = useState(''), [body, setBody] = useState('');
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const submit = async () => {
+    if (busy) return;
+    if (!title.trim()) return setErr('Добавь название события');
+    setBusy(true); setErr('');
+    try {
+      await api('/events', { method: 'POST', body: JSON.stringify({ title: title.trim(), body: body.trim() }) });
+      haptic('success'); onDone();
+    } catch (e: any) { setErr(e.message); haptic('error'); } finally { setBusy(false); }
+  };
+  return <div className="fade space-y-3">
+    <div className="flex items-center gap-3"><button onClick={onCancel} className="text-accent">‹ Назад</button><h1 className="text-3xl font-semibold tracking-tight">Новое событие</h1></div>
+    <p className="text-sm text-muted">Событие сразу появится во вкладке «События» у всех участников группы.</p>
+    <input value={title} onChange={e => setTitle(e.target.value)} maxLength={120} placeholder="Название события" className={field} />
+    <textarea value={body} onChange={e => setBody(e.target.value)} maxLength={2000} rows={5} placeholder="Описание и подробности" className={field + ' resize-none'} />
+    {err && <p className="text-sm text-red-500">{err}</p>}
+    <button disabled={busy} onClick={submit} className="w-full rounded-xl bg-accent py-3 font-medium text-white disabled:opacity-50">{busy ? 'Публикую…' : 'Опубликовать для группы'}</button>
+  </div>;
+}
+
+function ReminderForm({ onDone, onCancel, initial, isAdmin }: { onDone: () => void; onCancel: () => void; initial?: NotificationItem; isAdmin: boolean }) {
   const makeDefault = () => { const d = new Date(Date.now()+3600000); d.setMinutes(Math.ceil(d.getMinutes()/5)*5,0,0); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
   const toLocal = (value?: string | null) => { if (!value) return makeDefault(); const d = new Date(value); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
   const [title, setTitle] = useState(initial?.title ?? ''), [body, setBody] = useState(initial?.body ?? '');
@@ -290,7 +312,7 @@ function ReminderForm({ onDone, onCancel, initial }: { onDone: () => void; onCan
   };
   return <div className="fade space-y-3">
     <div className="flex items-center gap-3"><button onClick={onCancel} className="text-accent">‹ Назад</button><h1 className="text-3xl font-semibold tracking-tight">Напоминание</h1></div>
-    <p className="text-sm text-muted">Личное напоминание — его увидишь только ты.</p>
+    <p className="text-sm text-muted">{isAdmin ? 'Это напоминание получат все участники группы.' : 'Личное напоминание — его увидишь только ты.'}</p>
     <input value={title} onChange={e => setTitle(e.target.value)} maxLength={120} placeholder="О чём напомнить?" className={field} />
     <textarea value={body} onChange={e => setBody(e.target.value)} maxLength={1000} rows={4} placeholder="Подробности (необязательно)" className={field + ' resize-none'} />
     <label className="block text-sm text-muted">Когда напомнить</label>
@@ -346,7 +368,7 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
       <h1 className="text-3xl font-semibold tracking-tight">Уведомления</h1>
     </div>
     <div className="mb-4 flex gap-2">
-      <button onClick={onCreateEvent} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium">＋ Событие</button>
+      {isAdmin && <button onClick={onCreateEvent} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium">＋ Событие</button>}
       <button onClick={onCreate} className="flex-1 rounded-xl bg-accent px-3 py-3 text-sm font-medium text-white">＋ Напоминание</button>
     </div>
     <div className="mb-4 flex rounded-xl border border-line bg-card p-1">
@@ -425,7 +447,7 @@ export default function App() {
   const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setTab(t); };
 
   return <div className="mx-auto min-h-screen max-w-xl px-4 pb-32 pt-6">
-    {eventCreate ? <EventForm onDone={reminderDone} onCancel={() => setEventCreate(false)} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
+    {eventCreate ? <EventForm onDone={reminderDone} onCancel={() => setEventCreate(false)} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} isAdmin={g.role === 'admin'} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
       : open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
       : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
       : tab === 'assignments' ? <All subjects={subjects} onOpen={setOpen} rev={rev} />
