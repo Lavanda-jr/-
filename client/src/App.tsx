@@ -205,12 +205,12 @@ const ROLE: Record<Role, string> = { admin: 'Админ', editor: 'Редакт�
 const lbl = 'mb-2 mt-8 px-1 text-xs font-medium uppercase tracking-wider text-muted';
 const box = 'divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card';
 
-function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onPick, onAdd, onProfileChange, onGroupChange }: { me: User; groups: Group[]; g: Group; bot: string | null; subjects: Subject[]; onDeleteSubject: (id: number) => void; onPick: (g: Group) => void; onAdd: () => void; onProfileChange: (u: User) => void; onGroupChange: (g: Group) => void }) {
+function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup, onPick, onAdd, onProfileChange, onGroupChange }: { me: User; groups: Group[]; g: Group; bot: string | null; subjects: Subject[]; onDeleteSubject: (id: number) => void; onDeleteGroup: () => void; onPick: (g: Group) => void; onAdd: () => void; onProfileChange: (u: User) => void; onGroupChange: (g: Group) => void }) {
   const [code, setCode] = useState(''), [members, setMembers] = useState<Member[]>([]);
   const [nickname, setNickname] = useState(me.display_name ?? ''), [groupName, setGroupName] = useState(g.name);
   const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [catalogLoading, setCatalogLoading] = useState(false), [catalogRefreshing, setCatalogRefreshing] = useState(false), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState(''), [showGroupPicker, setShowGroupPicker] = useState(false);
   const [schedule, setSchedule] = useState<ScheduleState | null>(null), [scheduleBusy, setScheduleBusy] = useState(false), [scheduleError, setScheduleError] = useState(''), [scheduleMessage, setScheduleMessage] = useState('');
-  const [profileError, setProfileError] = useState(''), [groupError, setGroupError] = useState(''), [subjectError, setSubjectError] = useState(''), [deletingSubject, setDeletingSubject] = useState<number | null>(null);
+  const [profileError, setProfileError] = useState(''), [groupError, setGroupError] = useState(''), [subjectError, setSubjectError] = useState(''), [deletingSubject, setDeletingSubject] = useState<number | null>(null), [deletingGroup, setDeletingGroup] = useState(false);
   useEffect(() => { setNickname(me.display_name ?? ''); }, [me.display_name]);
   useEffect(() => { setGroupName(g.name); }, [g.id, g.name]);
   const saveNickname = async () => {
@@ -283,6 +283,23 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onPick, onAdd,
       <div className="flex items-center justify-between gap-3"><div className="min-w-0"><div className="text-xs text-muted">Текущая группа</div><div className="truncate text-lg font-semibold">{g.name}</div></div><span className="shrink-0 rounded-full bg-accent/10 px-3 py-1 text-xs font-medium text-accent">{ROLE[g.role]}</span></div>
       {admin && <div className="mt-3 border-t border-line pt-3"><label className="mb-2 block text-sm text-muted">Название группы в приложении</label><div className="flex gap-2"><input value={groupName} onChange={e => setGroupName(e.target.value)} maxLength={60} className={field + ' min-w-0'} /><button onClick={saveGroupName} className="shrink-0 rounded-xl bg-accent px-3 text-sm text-white">Сохранить</button></div>{groupError && <p className="mt-2 text-sm text-red-500">{groupError}</p>}</div>}
     </div>
+    {admin && <div className="mt-5 rounded-2xl border border-red-500/30 bg-card p-4">
+      <div className="font-medium text-red-500">Удаление группы</div>
+      <p className="mt-1 text-xs leading-relaxed text-muted">Группа, участники, задания, расписание и уведомления будут удалены без возможности восстановления.</p>
+      <button disabled={deletingGroup} onClick={() => {
+        const remove = async (ok: boolean) => {
+          if (!ok) return;
+          setDeletingGroup(true); setGroupError('');
+          try { await api('/groups/current', { method: 'DELETE' }); onDeleteGroup(); }
+          catch (e: any) { setGroupError(e.message); }
+          finally { setDeletingGroup(false); }
+        };
+        const message = 'Удалить группу «' + g.name + '»? Все задания, расписание, уведомления и участники будут удалены. Это действие нельзя отменить.';
+        if (tg?.showConfirm) tg.showConfirm(message, remove);
+        else remove(window.confirm(message));
+      }} className="mt-3 rounded-xl border border-red-500/40 px-4 py-2.5 text-sm font-medium text-red-500 disabled:opacity-50">{deletingGroup ? 'Удаляю…' : 'Удалить группу'}</button>
+      {groupError && <p className="mt-2 text-sm text-red-500">{groupError}</p>}
+    </div>}
     <details className="mt-5 rounded-2xl border border-line bg-card">
       <summary className="cursor-pointer list-none px-4 py-4 font-medium">Мои группы <span className="float-right text-muted">⌄</span></summary>
       <div className="border-t border-line">
@@ -743,7 +760,7 @@ export default function App() {
       : tab === 'cal' ? <Cal subjects={subjects} onOpen={setOpen} onCreateHomework={d => { setHomeworkSubject(null); setHomeworkDate(d); }} onLessonHomework={(d, subj) => { setHomeworkSubject(subj); setHomeworkDate(d); }} onCreateEvent={date => { setEventDate(date); setEventCreate(true); }} isAdmin={g.role === 'admin'} rev={rev} />
       : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} userId={String(me.user.id)} isAdmin={g.role === 'admin'} onCreateEvent={() => { setEventDate(addDays(0)); setEventCreate(true); }} onCreate={() => { setReminderEdit(null); setTab('notifications'); setReminderEdit({ id: 'new', homework_id: null, type: 'custom_reminder', title: '', body: '', created_at: new Date().toISOString(), scheduled_at: null, read_at: null }); }} onEditReminder={setReminderEdit} />
       
-      : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} subjects={subjects} onDeleteSubject={id => setSubjects(prev => prev.filter(s => s.id !== id))} onPick={pick} onAdd={() => setAdding(true)}
+      : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} subjects={subjects} onDeleteSubject={id => setSubjects(prev => prev.filter(s => s.id !== id))} onDeleteGroup={() => { const remaining = me.groups.filter(x => x.id !== g.id); setMe({ ...me, groups: remaining }); setUnread(0); if (remaining.length) pick(remaining[0]); else { gid = 0; try { localStorage.removeItem('gid'); } catch {} setG(null); setSubjects([]); setOpen(null); setAdding(false); setTab('assignments'); } }} onPick={pick} onAdd={() => setAdding(true)}
           onProfileChange={u => setMe(prev => prev ? { ...prev, user: u } : prev)}
           onGroupChange={next => { setG(next); setMe(prev => prev ? { ...prev, groups: prev.groups.map(x => x.id === next.id ? next : x) } : prev); }} />}
     <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>

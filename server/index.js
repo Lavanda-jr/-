@@ -13,7 +13,14 @@ pg.types.setTypeParser(1082, v => v); // DATE как строка YYYY-MM-DD
 
 const { BOT_TOKEN, DATABASE_URL, PORT = 3000 } = process.env;
 if (!BOT_TOKEN || !DATABASE_URL) { console.error('Задайте BOT_TOKEN и DATABASE_URL'); process.exit(1); }
-const pool = new pg.Pool({ connectionString: DATABASE_URL, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : false });
+const configuredPoolMax = Number.parseInt(process.env.PG_POOL_MAX || '10', 10);
+const pool = new pg.Pool({
+  connectionString: DATABASE_URL,
+  max: Number.isInteger(configuredPoolMax) && configuredPoolMax >= 2 && configuredPoolMax <= 20 ? configuredPoolMax : 10,
+  idleTimeoutMillis: 30_000,
+  connectionTimeoutMillis: 5_000,
+  ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : false
+});
 const newCode = () => crypto.randomBytes(4).toString('hex').toUpperCase();
 const wrap = fn => (req, res, next) => fn(req, res, next).catch(next);
 const bad = msg => new z.ZodError([{ code: 'custom', path: [], message: msg }]);
@@ -120,7 +127,9 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false, frameguard: false }));
 app.use(express.json({ limit: '50kb' }));
-app.use('/api', rateLimit({ windowMs: 60_000, limit: 120 }), auth);
+// A shared classroom Wi-Fi should not make all students share one small API quota.
+app.use('/api', rateLimit({ windowMs: 60_000, limit: 1000 }), auth,
+  rateLimit({ windowMs: 60_000, limit: 120, keyGenerator: req => String(req.user.id) }));
 
 // ---- Без группы: профиль, создание, вступление ----
 app.get('/api/me', wrap(async (req, res) => {
@@ -164,7 +173,7 @@ app.post('/api/groups', wrap(async (req, res) => {
   }
 }));
 
-app.post('/api/join', rateLimit({ windowMs: 60_000, limit: 10 }), wrap(async (req, res) => {
+app.post('/api/join', rateLimit({ windowMs: 60_000, limit: 10, keyGenerator: req => String(req.user.id) }), wrap(async (req, res) => {
   const code = String(req.body?.code ?? '').trim().toUpperCase();
   const { rows: [g] } = await pool.query('SELECT id, name FROM groups WHERE invite_code=$1', [code]);
   if (!g) return res.status(400).json({ error: 'Неверный код приглашения' });
@@ -459,6 +468,32 @@ app.patch('/api/groups/current', adminOnly, wrap(async (req, res) => {
   const { rows } = await pool.query('UPDATE groups SET name=$1 WHERE id=$2 RETURNING id, name', [name, req.gid]);
   res.json(rows[0]);
 }));
+app.delete('/api/groups/current', adminOnly, wrap(async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Delete dependent records in a safe order before removing the group itself.
+    await client.query('DELETE FROM homework_history WHERE homework_id IN (SELECT id FROM homework WHERE group_id=$1)', [req.gid]);
+    await client.query('DELETE FROM notifications WHERE group_id=$1', [req.gid]);
+    await client.query('DELETE FROM schedule_lessons WHERE group_id=$1', [req.gid]);
+    await client.query('DELETE FROM homework WHERE group_id=$1', [req.gid]);
+    await client.query('DELETE FROM subjects WHERE group_id=$1', [req.gid]);
+    await client.query('DELETE FROM memberships WHERE group_id=$1', [req.gid]);
+    const deleted = await client.query('DELETE FROM groups WHERE id=$1', [req.gid]);
+    if (!deleted.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Группа не найдена' });
+    }
+    await client.query('COMMIT');
+    res.status(204).end();
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
 app.get('/api/schedule/catalog', wrap(async (_req, res) => {
   res.json(await getScheduleCatalog());
 }));
