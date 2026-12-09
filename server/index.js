@@ -737,16 +737,20 @@ async function telegramCall(method, payload) {
   if (!response.ok || result.ok !== true) throw new Error(result.description || ('Telegram API HTTP ' + response.status));
   return result.result;
 }
-async function telegramReply(chatId, text) {
+async function telegramReply(chatId, text, parseMode = undefined) {
   let remaining = String(text || '');
   while (remaining.length) {
     let split = remaining.length > 3900 ? remaining.lastIndexOf('\n', 3900) : remaining.length;
     if (split < 1000) split = Math.min(3900, remaining.length);
     const chunk = remaining.slice(0, split);
     remaining = remaining.slice(split).trimStart();
-    await telegramCall('sendMessage', { chat_id: chatId, text: chunk, disable_web_page_preview: true });
+    await telegramCall('sendMessage', {
+      chat_id: chatId, text: chunk, disable_web_page_preview: true,
+      ...(parseMode ? { parse_mode: parseMode } : {})
+    });
   }
 }
+const botHtml = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 async function botResolveGroup(userId, requestedId, chatId) {
   const { rows } = await pool.query(
     'SELECT g.id, g.name, g.schedule_group, m.role FROM memberships m JOIN groups g ON g.id=m.group_id WHERE m.user_id=$1 ORDER BY g.name, g.id',
@@ -782,11 +786,17 @@ async function botLessonsForDate(groupId, date) {
   ).sort((a, b) => String(a.time_label).localeCompare(String(b.time_label), 'ru', { numeric: true }));
 }
 function botFormatLessons(lessons) {
-  if (!lessons.length) return 'Пар нет 🎉';
+  if (!lessons.length) return '🎉 <i>Пар нет — можно выдохнуть!</i>';
   return lessons.map((lesson, index) => {
-    const details = [lesson.lesson_type, lesson.subgroup && lesson.subgroup !== 'both' ? lesson.subgroup + ' подгруппа' : '', lesson.room ? 'ауд. ' + lesson.room : '', lesson.teacher || ''].filter(Boolean);
-    return (index + 1) + '. ' + botTime(lesson.time_label) + ' — ' + lesson.subject + (details.length ? '\n   ' + details.join(' · ') : '');
-  }).join('\n');
+    const details = [
+      lesson.lesson_type ? '📖 ' + botHtml(lesson.lesson_type) : '',
+      lesson.subgroup && lesson.subgroup !== 'both' ? '👥 ' + botHtml(lesson.subgroup) + ' подгруппа' : '',
+      lesson.room ? '📍 ауд. ' + botHtml(lesson.room) : '',
+      lesson.teacher ? '👤 ' + botHtml(lesson.teacher) : ''
+    ].filter(Boolean);
+    return '<b>' + (index + 1) + '. ' + botHtml(botTime(lesson.time_label)) + '</b>  <b>' + botHtml(lesson.subject) + '</b>' +
+      (details.length ? '\n   ' + details.join('\n   ') : '');
+  }).join('\n\n──────────────\n\n');
 }
 async function botHandleCommand(message) {
   const chatId = message.chat?.id;
@@ -838,8 +848,14 @@ async function botHandleCommand(message) {
         [group.id, today.iso, until.iso]
       );
       await telegramReply(chatId, rows.length
-        ? '📝 Задания на ближайшие 7 дней · ' + group.name + '\n\n' + rows.map(item => '• ' + botDateLabel(new Date(item.due_date + 'T00:00:00Z')) + ' — ' + item.subject_name + '\n  ' + item.description.slice(0, 700) + (item.link ? '\n  ' + item.link : '')).join('\n\n')
-        : 'На ближайшие 7 дней заданий нет 🎉');
+        ? '📝 <b>Задания на ближайшие 7 дней</b>\n👥 ' + botHtml(group.name) + '\n\n' +
+          rows.map((item, index) =>
+            '<b>' + (index + 1) + '. ' + botDateLabel(new Date(item.due_date + 'T00:00:00Z')) + ' · ' + botHtml(item.subject_name) + '</b>\n' +
+            botHtml(String(item.description || '').slice(0, 700)) + (item.link ? '\n🔗 ' + botHtml(item.link) : '')
+          ).join('\n\n──────────────\n\n')
+        : '🎉 На ближайшие 7 дней заданий нет.',
+        rows.length ? 'HTML' : undefined
+      );
       return;
     }
     if (!group.schedule_group) {
@@ -851,8 +867,13 @@ async function botHandleCommand(message) {
       const target = botDateAtOffset(offset);
       const lessons = await botLessonsForDate(group.id, target.date);
       const label = offset ? 'Завтра' : 'Сегодня';
-      await telegramReply(chatId, '📅 ' + label + ', ' + botDateLabel(target.date) + ' · ' + group.name + '\n' +
-        (botAcademicWeekType(target.date) === 'upper' ? 'Верхняя' : 'Нижняя') + ' неделя\n\n' + botFormatLessons(lessons));
+      await telegramReply(chatId,
+        '📅 <b>' + label + ', ' + botDateLabel(target.date) + '</b>\n' +
+        '👥 ' + botHtml(group.name) + '  ·  ' +
+        (botAcademicWeekType(target.date) === 'upper' ? 'Верхняя' : 'Нижняя') + ' неделя\n\n' +
+        botFormatLessons(lessons),
+        'HTML'
+      );
       return;
     }
     const mondayOffset = -((botDateAtOffset(0).weekday + 6) % 7);
@@ -860,9 +881,12 @@ async function botHandleCommand(message) {
     const sections = [];
     for (const day of days) {
       const lessons = await botLessonsForDate(group.id, day.date);
-      sections.push('📍 ' + BOT_DAYS[day.weekday] + ', ' + botDateLabel(day.date) + '\n' + botFormatLessons(lessons));
+      sections.push('📍 <b>' + BOT_DAYS[day.weekday] + ', ' + botDateLabel(day.date) + '</b>\n' + botFormatLessons(lessons));
     }
-    await telegramReply(chatId, '🗓 Расписание на неделю · ' + group.name + '\n\n' + sections.join('\n\n'));
+    await telegramReply(chatId,
+      '🗓 <b>Расписание на неделю</b>\n👥 ' + botHtml(group.name) + '\n\n' + sections.join('\n\n━━━━━━━━━━━━━━━━\n\n'),
+      'HTML'
+    );
   } catch (error) {
     console.error('[telegram commands] Failed:', error?.message || error);
     await telegramReply(chatId, 'Не получилось получить данные. Попробуй ещё раз чуть позже.').catch(() => {});
