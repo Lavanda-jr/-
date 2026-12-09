@@ -78,7 +78,10 @@ const hwSchema = z.object({
   }, 'Укажите существующую дату'),
   description: z.string().trim().min(1).max(4000),
   teacher: z.string().trim().max(120).nullish(),
-  link: z.string().trim().url().max(500).refine(value => ['http:', 'https:'].includes(new URL(value).protocol), 'Ссылка должна начинаться с http:// или https://').nullish().or(z.literal('')),
+  link: z.string().trim().url().max(500).refine(value => {
+    try { return ['http:', 'https:'].includes(new URL(value).protocol); }
+    catch { return false; }
+  }, 'Ссылка должна начинаться с http:// или https://').nullish().or(z.literal('')),
 }).refine(d => d.subject_id || d.subject_name, { message: 'Укажите предмет' });
 
 async function resolveSubject(d, req) {
