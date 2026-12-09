@@ -283,27 +283,76 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
   </div>;
 }
 
+function ScheduleView({ schedule }: { schedule: ScheduleState | null }) {
+  const days = [
+    { name: 'Понедельник', keys: ['пн', 'понедельник'] },
+    { name: 'Вторник', keys: ['вт', 'вторник'] },
+    { name: 'Среда', keys: ['ср', 'среда'] },
+    { name: 'Четверг', keys: ['чт', 'четверг'] },
+    { name: 'Пятница', keys: ['пт', 'пятница'] },
+    { name: 'Суббота', keys: ['сб', 'суббота'] },
+    { name: 'Воскресенье', keys: ['вс', 'воскресенье'] },
+  ];
+  if (!schedule?.schedule_group) return <div className="py-16 text-center text-muted"><div className="mb-2 text-base font-medium text-text">Расписание ещё не подключено</div>Администратор группы может выбрать институт и учебную группу в профиле.</div>;
+  if (!schedule.lessons.length) return <div className="py-12 text-center text-muted"><div className="mb-2 font-medium text-text">{schedule.schedule_group}</div>Группа подключена, предметы импортированы, но пары из Excel пока не удалось разложить по дням и времени.</div>;
+  const normalize = (value: string) => value.toLowerCase().replace(/\\./g, '').trim();
+  const used = new Set<number>();
+  return <div className="fade space-y-5">
+    <div><h2 className="text-xl font-semibold">{schedule.schedule_group}</h2><p className="mt-1 text-xs text-muted">{schedule.schedule_institute}{schedule.schedule_synced_at ? ' · обновлено ' + new Date(schedule.schedule_synced_at).toLocaleDateString('ru-RU') : ''}</p></div>
+    {days.map(day => {
+      const lessons = schedule.lessons.filter(item => {
+        const value = normalize(item.weekday);
+        const match = day.keys.some(key => value === key || value.startsWith(key));
+        if (match) used.add(item.id);
+        return match;
+      }).sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
+      if (!lessons.length) return null;
+      return <section key={day.name}>
+        <h3 className="mb-2 px-1 text-xs font-medium uppercase tracking-wider text-muted">{day.name}</h3>
+        <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
+          {lessons.map(item => <div key={item.id} className="flex gap-3 px-4 py-3">
+            <div className="w-24 shrink-0 pt-0.5 text-sm font-medium text-accent">{item.time_label || 'Время не указано'}</div>
+            <div className="min-w-0 flex-1"><div className="text-sm font-medium">{item.subject}</div>{(item.teacher || item.room) && <div className="mt-1 text-xs text-muted">{[item.teacher, item.room].filter(Boolean).join(' · ')}</div>}</div>
+          </div>)}
+        </div>
+      </section>;
+    })}
+    {schedule.lessons.some(item => !used.has(item.id)) && <section><h3 className="mb-2 px-1 text-xs font-medium uppercase tracking-wider text-muted">Без дня недели</h3><div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">{schedule.lessons.filter(item => !used.has(item.id)).map(item => <div key={item.id} className="px-4 py-3"><div className="text-sm font-medium">{item.subject}</div><div className="mt-1 text-xs text-muted">{[item.weekday, item.time_label, item.teacher, item.room].filter(Boolean).join(' · ')}</div></div>)}</div></section>}
+  </div>;
+}
+
 function Cal({ onOpen, rev }: { onOpen: (h: HW) => void; rev: number }) {
   const [m, setM] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [sel, setSel] = useState(iso(new Date())), [items, setItems] = useState<HW[]>([]);
+  const [view, setView] = useState<'deadlines' | 'schedule'>('deadlines');
+  const [schedule, setSchedule] = useState<ScheduleState | null>(null);
   useEffect(() => {
     const last = new Date(m.getFullYear(), m.getMonth() + 1, 0);
     api<HW[]>(`/homework?from=${iso(m)}&to=${iso(last)}`).then(setItems).catch(() => {});
   }, [m, rev]);
-  const off = (m.getDay() + 6) % 7, days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
-  const cells: (number | null)[] = [...Array(off).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
+  useEffect(() => { api<ScheduleState>('/schedule/current').then(setSchedule).catch(() => {}); }, [rev]);
+  const off = (m.getDay() + 6) % 7, daysInMonth = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+  const cells: (number | null)[] = [...Array(off).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
   const key = (d: number) => iso(new Date(m.getFullYear(), m.getMonth(), d));
   const shift = (n: number) => setM(new Date(m.getFullYear(), m.getMonth() + n, 1));
   const todayKey = iso(new Date());
   return <div className="fade">
-    <div className="mb-4 flex items-center justify-between">
-      <h1 className="text-3xl font-semibold tracking-tight first-letter:uppercase">{m.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</h1>
-      <div className="flex text-2xl text-accent"><button onClick={() => shift(-1)} className="px-3">‹</button><button onClick={() => shift(1)} className="px-3">›</button></div></div>
-    <div className="grid grid-cols-7 text-center text-xs text-muted">{['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => <div key={d} className="py-2">{d}</div>)}</div>
-    <div className="grid grid-cols-7 gap-y-1">{cells.map((d, i) => d === null ? <div key={i} /> : (
-      <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
-        {d}<span className={`mt-0.5 h-1 w-1 rounded-full ${items.some(h => h.due_date === key(d)) ? (key(d) === sel ? 'bg-white' : 'bg-accent') : 'bg-transparent'}`} /></button>))}</div>
-    <div className="mt-6"><List items={items.filter(h => h.due_date === sel)} onOpen={onOpen} /></div>
+    <div className="mb-5 flex rounded-xl border border-line bg-card p-1">
+      <button onClick={() => setView('deadlines')} className={`flex-1 rounded-lg py-2 text-sm ${view === 'deadlines' ? 'bg-accent text-white' : 'text-muted'}`}>Дедлайны</button>
+      <button onClick={() => setView('schedule')} className={`flex-1 rounded-lg py-2 text-sm ${view === 'schedule' ? 'bg-accent text-white' : 'text-muted'}`}>Расписание</button>
+    </div>
+    {view === 'schedule' ? <ScheduleView schedule={schedule} /> : <>
+      <div className="mb-4 flex items-center justify-between">
+        <h1 className="text-3xl font-semibold tracking-tight first-letter:uppercase">{m.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</h1>
+        <div className="flex text-2xl text-accent"><button onClick={() => shift(-1)} className="px-3">‹</button><button onClick={() => shift(1)} className="px-3">›</button></div>
+      </div>
+      <div className="grid grid-cols-7 text-center text-xs text-muted">{['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => <div key={d} className="py-2">{d}</div>)}</div>
+      <div className="grid grid-cols-7 gap-y-1">{cells.map((d, i) => d === null ? <div key={i} /> : (
+        <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
+          {d}<span className={`mt-0.5 h-1 w-1 rounded-full ${items.some(h => h.due_date === key(d)) ? (key(d) === sel ? 'bg-white' : 'bg-accent') : 'bg-transparent'}`} />
+        </button>))}</div>
+      <div className="mt-6"><List items={items.filter(h => h.due_date === sel)} onOpen={onOpen} /></div>
+    </>}
   </div>;
 }
 
