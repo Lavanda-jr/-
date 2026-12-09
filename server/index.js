@@ -167,6 +167,42 @@ app.get('/api/homework', wrap(async (req, res) => {
   res.json((await pool.query(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY h.due_date, h.id LIMIT 500`, p)).rows);
 }));
 
+// Личный статус выполнения: доступен только участнику конкретной группы.
+const progressSchema = z.object({ status: z.enum(['not_started', 'in_progress', 'done']) });
+
+app.get('/api/homework/:id/progress', wrap(async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT p.status
+     FROM homework h
+     LEFT JOIN homework_progress p ON p.homework_id=h.id AND p.user_id=$3
+     WHERE h.id=$1 AND h.group_id=$2`,
+    [Number(req.params.id), req.gid, req.user.id]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Не найдено' });
+  res.json({ status: rows[0].status || 'not_started' });
+}));
+
+app.put('/api/homework/:id/progress', wrap(async (req, res) => {
+  const { status } = progressSchema.parse(req.body);
+  const { rows } = await pool.query(
+    'SELECT id FROM homework WHERE id=$1 AND group_id=$2',
+    [Number(req.params.id), req.gid]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Не найдено' });
+  if (status === 'not_started') {
+    await pool.query('DELETE FROM homework_progress WHERE homework_id=$1 AND user_id=$2', [Number(req.params.id), req.user.id]);
+  } else {
+    await pool.query(
+      `INSERT INTO homework_progress (homework_id, user_id, status)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (homework_id, user_id)
+       DO UPDATE SET status=EXCLUDED.status, updated_at=now()`,
+      [Number(req.params.id), req.user.id, status]
+    );
+  }
+  res.json({ status });
+}));
+
 app.get('/api/homework/:id', wrap(async (req, res) => {
   const { rows } = await pool.query(`${SELECT} WHERE h.id=$1 AND h.group_id=$2`, [Number(req.params.id), req.gid]);
   rows[0] ? res.json(rows[0]) : res.status(404).json({ error: 'Не найдено' });
