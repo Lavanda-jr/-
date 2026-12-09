@@ -242,7 +242,7 @@ app.delete('/api/reminders/:id', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное напоминание' });
   const result = await pool.query(
-    "DELETE FROM notifications WHERE id=$1 AND type='custom_reminder' AND (user_id=$2 OR created_by=$2)",
+    `DELETE FROM notifications WHERE type='custom_reminder' AND (id=$1 AND user_id=$2 OR broadcast_id=(SELECT broadcast_id FROM notifications WHERE id=$1 AND created_by=$2 AND broadcast_id IS NOT NULL))`,
     [id, req.user.id]
   );
   if (!result.rowCount) return res.status(404).json({ error: 'Напоминание не найдено' });
