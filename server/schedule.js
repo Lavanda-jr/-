@@ -93,7 +93,9 @@ function extractGroupSubjects(book, group) {
     for (let ri = Math.max(0, groupRow + 1); ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
       for (const ci of groupColumns) {
-        const raw = norm(row[ci]);
+        const cellLines = String(row[ci] ?? '').split(/\\r?\\n/).map(norm).filter(Boolean);
+        const raw = cellLines[0] ?? norm(row[ci]);
+        const teacherFromCell = cellLines[1] ?? '';
         if (!raw || isGroup(raw) || raw.length < 3 || raw.length > 180) continue;
         if (/^(понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|день недели|дисциплина|предмет|преподаватель|аудитория|время|неделя)$/i.test(raw)) continue;
         if (TIME.test(raw) || /^\d{1,2}[.:]\d{2}$/.test(raw) || /^\d{1,2}\.\d{1,2}(?:\.\d{2,4})?$/.test(raw)) continue;
