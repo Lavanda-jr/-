@@ -295,7 +295,7 @@ function ScheduleView({ schedule }: { schedule: ScheduleState | null }) {
   ];
   if (!schedule?.schedule_group) return <div className="py-16 text-center text-muted"><div className="mb-2 text-base font-medium text-text">Расписание ещё не подключено</div>Администратор группы может выбрать институт и учебную группу в профиле.</div>;
   if (!schedule.lessons.length) return <div className="py-12 text-center text-muted"><div className="mb-2 font-medium text-text">{schedule.schedule_group}</div>Группа подключена, предметы импортированы, но пары из Excel пока не удалось разложить по дням и времени.</div>;
-  const normalize = (value: string) => value.toLowerCase().replace(/\\./g, '').trim();
+  const normalize = (value: string) => value.toLowerCase().replace(/\./g, '').trim();
   const used = new Set<number>();
   return <div className="fade space-y-5">
     <div><h2 className="text-xl font-semibold">{schedule.schedule_group}</h2><p className="mt-1 text-xs text-muted">{schedule.schedule_institute}{schedule.schedule_synced_at ? ' · обновлено ' + new Date(schedule.schedule_synced_at).toLocaleDateString('ru-RU') : ''}</p></div>
