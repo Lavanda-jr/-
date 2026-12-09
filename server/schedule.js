@@ -24,7 +24,7 @@ async function officialLinks() {
   const response = await fetch(SOURCE, { headers: { 'User-Agent': 'StudentDiary/1.0' }, signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error('Официальная страница расписания временно недоступна');
   const html = await response.text();
-  const anchors = [...html.matchAll(/<a\\b([^>]*href=["']([^"']+)["'][^>]*)>([\\s\\S]*?)<\\/a>/gi)];
+  const anchors = [...html.matchAll(/<a\b([^>]*href=["']([^"']+)["'][^>]*)>([\s\S]*?)<\/a>/gi)];
   const links = [];
   for (const institute of INSTITUTES) {
     const key = institute.toLowerCase().replace(/ё/g, 'е');
