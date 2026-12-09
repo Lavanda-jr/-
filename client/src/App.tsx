@@ -249,8 +249,35 @@ function Onboard({ onDone, onCancel }: { onDone: (g: Group) => void; onCancel?: 
 }
 
 
-type NotificationItem = { id: string; homework_id: number | null; type: 'homework_created' | 'homework_updated' | 'homework_deleted'; title: string; body: string; created_at: string; read_at: string | null };
-function Notifications({ rev, onUnreadChange, onOpen }: { rev: number; onUnreadChange: (n: number) => void; onOpen: (h: HW) => void }) {
+
+function ReminderForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const [title, setTitle] = useState(''), [body, setBody] = useState('');
+  const makeDefault = () => { const d = new Date(Date.now()+3600000); d.setMinutes(Math.ceil(d.getMinutes()/5)*5,0,0); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
+  const [when, setWhen] = useState(makeDefault), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const submit = async () => {
+    if (busy) return;
+    if (!title.trim()) return setErr('Добавь заголовок напоминания');
+    if (!when || new Date(when).getTime() <= Date.now()) return setErr('Выбери время в будущем');
+    setBusy(true); setErr('');
+    try {
+      await api('/reminders', { method: 'POST', body: JSON.stringify({ title: title.trim(), body: body.trim(), scheduled_at: new Date(when).toISOString() }) });
+      haptic('success'); onDone();
+    } catch (e: any) { setErr(e.message); haptic('error'); } finally { setBusy(false); }
+  };
+  return <div className="fade space-y-3">
+    <div className="flex items-center gap-3"><button onClick={onCancel} className="text-accent">‹ Назад</button><h1 className="text-3xl font-semibold tracking-tight">Напоминание</h1></div>
+    <p className="text-sm text-muted">Личное напоминание — его увидишь только ты.</p>
+    <input value={title} onChange={e => setTitle(e.target.value)} maxLength={120} placeholder="О чём напомнить?" className={field} />
+    <textarea value={body} onChange={e => setBody(e.target.value)} maxLength={1000} rows={4} placeholder="Подробности (необязательно)" className={field + ' resize-none'} />
+    <label className="block text-sm text-muted">Когда напомнить</label>
+    <input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} className={field} />
+    {err && <p className="text-sm text-red-500">{err}</p>}
+    <button disabled={busy} onClick={submit} className="w-full rounded-xl bg-accent py-3 font-medium text-white disabled:opacity-50">{busy ? 'Сохраняю…' : 'Создать напоминание'}</button>
+  </div>;
+}
+
+type NotificationItem = { id: string; homework_id: number | null; type: 'homework_created' | 'homework_updated' | 'homework_deleted' | 'custom_reminder'; title: string; body: string; created_at: string; read_at: string | null };
+function Notifications({ rev, onUnreadChange, onOpen, onCreate }: { rev: number; onUnreadChange: (n: number) => void; onOpen: (h: HW) => void; onCreate: () => void }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -285,7 +312,7 @@ function Notifications({ rev, onUnreadChange, onOpen }: { rev: number; onUnreadC
   };
   return <div className="fade">
     <div className="mb-5 flex items-center justify-between gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight">Уведомления</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">Уведомления</h1><button onClick={onCreate} className="shrink-0 rounded-full bg-accent px-3 py-2 text-sm font-medium text-white">＋ Напоминание</button>
       {!!items.some(x => !x.read_at) && <button onClick={markAll} className="text-sm text-accent">Прочитать все</button>}
     </div>
     {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
@@ -321,6 +348,7 @@ export default function App() {
   const [g, setG] = useState<Group | null>(null), [adding, setAdding] = useState(false);
   const [subjects, setSubjects] = useState<Subject[]>([]), [tab, setTab] = useState<Tab>('assignments');
   const [open, setOpen] = useState<HW | null>(null), [edit, setEdit] = useState(false), [rev, setRev] = useState(0), [unread, setUnread] = useState(0);
+  const [addMode, setAddMode] = useState<'choice' | 'homework' | 'reminder'>('choice');
 
   const pick = (x: Group) => {
     gid = x.id; try { localStorage.setItem('gid', String(x.id)); } catch {}
@@ -342,17 +370,18 @@ export default function App() {
 
   const updateUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { if (g) api<{ items: NotificationItem[]; unread: number }>('/notifications').then(r => setUnread(r.unread)).catch(() => {}); }, [g, rev]);
-  const back = useCallback(() => { if (adding) setAdding(false); else if (edit) setEdit(false); else setOpen(null); }, [adding, edit]);
+  const back = useCallback(() => { if (adding) setAdding(false); else if (edit) setEdit(false); else if (tab === 'add' && addMode !== 'choice') setAddMode('choice'); else setOpen(null); }, [adding, edit, tab, addMode]);
   useEffect(() => {
     const bb = tg?.BackButton; if (!bb) return;
-    open || edit || (adding && g) ? bb.show() : bb.hide(); bb.onClick(back); return () => bb.offClick(back);
-  }, [open, edit, adding, g, back]);
+    open || edit || (adding && g) || (tab === 'add' && addMode !== 'choice') ? bb.show() : bb.hide(); bb.onClick(back); return () => bb.offClick(back);
+  }, [open, edit, adding, g, tab, addMode, back]);
 
   if (fatal) return <p className="p-8 pt-24 text-center text-muted">{fatal}</p>;
   if (!me) return <p className="p-8 pt-24 text-center text-muted">Загрузка…</p>;
   if (!g || adding) return <div className="mx-auto max-w-xl px-4"><Onboard onCancel={g ? () => setAdding(false) : undefined}
     onDone={x => { setMe({ ...me, groups: [...me.groups.filter(y => y.id !== x.id), x] }); pick(x); }} /></div>;
-  const done = () => { setRev(r => r + 1); setOpen(null); setEdit(false); setTab('assignments'); };
+  const done = () => { setRev(r => r + 1); setOpen(null); setEdit(false); setAddMode('choice'); setTab('assignments'); };
+  const reminderDone = () => { setRev(r => r + 1); setAddMode('choice'); setTab('notifications'); };
   const go = (t: Tab) => { setOpen(null); setEdit(false); setTab(t); };
 
   return <div className="mx-auto min-h-screen max-w-xl px-4 pb-32 pt-6">
@@ -360,8 +389,13 @@ export default function App() {
       : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
       : tab === 'assignments' ? <All subjects={subjects} onOpen={setOpen} rev={rev} />
       : tab === 'cal' ? <Cal onOpen={setOpen} rev={rev} />
-      : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} />
-      : tab === 'add' ? <Form key={rev} subjects={subjects} onDone={done} />
+      : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} onCreate={() => { setAddMode('reminder'); setTab('add'); }} />
+      : tab === 'add' ? addMode === 'homework' ? <Form key={rev} subjects={subjects} onDone={done} />
+        : addMode === 'reminder' ? <ReminderForm onDone={reminderDone} onCancel={() => { setAddMode('choice'); setTab('notifications'); }} />
+        : <div className="fade"><h1 className="mb-5 text-3xl font-semibold tracking-tight">Добавить</h1><div className="space-y-3">
+          <button onClick={() => setAddMode('homework')} className="flex w-full items-center gap-4 rounded-2xl border border-line bg-card p-4 text-left"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent"><Ico><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></Ico></span><span><span className="block font-medium">Новое задание</span><span className="text-sm text-muted">Добавить задание для группы</span></span></button>
+          <button onClick={() => setAddMode('reminder')} className="flex w-full items-center gap-4 rounded-2xl border border-line bg-card p-4 text-left"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/10 text-accent"><Ico><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></Ico></span><span><span className="block font-medium">Напоминание</span><span className="text-sm text-muted">Личное уведомление на нужное время</span></span></button>
+        </div></div>
       : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} onPick={pick} onAdd={() => setAdding(true)} />}
     <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <div className="mx-auto grid max-w-xl grid-cols-5 items-center py-1.5">
