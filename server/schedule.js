@@ -196,8 +196,10 @@ export async function refreshScheduleCatalog(pool) {
           "ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
           [INSTITUTES, error?.message || 'Официальная страница расписания недоступна']
         );
+        console.error(`[schedule] Official schedule page: ${error?.message || error}`);
         return { refreshed: false, error: error?.message || 'Официальная страница расписания недоступна' };
       }
+      console.info(`[schedule] Official links found: ${links.length}/${INSTITUTES.length}`);
       const byName = new Map(links.map(item => [item.name, item]));
       for (const instituteName of INSTITUTES) {
         const item = byName.get(instituteName);
@@ -237,7 +239,9 @@ export async function refreshScheduleCatalog(pool) {
           }
           await client.query('COMMIT');
           workbookCache.delete(item.url);
+          console.info(`[schedule] ${instituteName}: saved ${parsedGroups.length} groups`);
         } catch (error) {
+          console.error(`[schedule] ${instituteName}: ${error?.message || error}`);
           workbookCache.delete(item.url);
           await client.query('ROLLBACK').catch(() => {});
           await client.query(
