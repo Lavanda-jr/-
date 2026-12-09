@@ -85,9 +85,12 @@ function All({ subjects, groupId, onOpen, onCreate, rev }: { subjects: Subject[]
   return <div>
     <div className="mb-4 flex items-center justify-between gap-3"><h1 className="text-3xl font-semibold tracking-tight">Все задания</h1><button onClick={onCreate} className={primaryActionClass}>＋ Задание</button></div>
     <input value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск" className="mb-3 w-full rounded-xl border border-line bg-card px-4 py-2.5 outline-none focus:border-accent" />
-    <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1">
-      {[{ id: 0, name: 'Все' }, ...subjects].map(s => (
-        <button key={s.id} onClick={() => setSub(s.id)} className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm ${sub === s.id ? 'border-accent bg-accent text-white' : 'border-line bg-card text-muted'}`}>{subjectLabel(s.name)}</button>))}
+    <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-3 py-2">
+      <label htmlFor="assignments-subject-filter" className="text-sm text-muted">Предмет</label>
+      <select id="assignments-subject-filter" value={sub} onChange={e => setSub(Number(e.target.value))} className="max-w-[70%] rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg">
+        <option value={0}>Все предметы</option>
+        {subjects.map(s => <option key={s.id} value={s.id}>{subjectLabel(s.name)}</option>)}
+      </select>
     </div>
     <div className="mb-6 flex min-h-10 items-center gap-3 text-sm text-muted">
       <label className="flex items-center gap-2">Начиная с <input type="date" value={from} onChange={e => setFrom(e.target.value || addDays(0))} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" /></label>
@@ -405,7 +408,6 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
   const [schedule, setSchedule] = useState<ScheduleState | null>(null);
   const [eventError, setEventError] = useState('');
   const [subgroupFilter, setSubgroupFilter] = useState<'all' | '1' | '2'>('all');
-  const [lessonSubjectFilter, setLessonSubjectFilter] = useState('all');
   useEffect(() => {
     const last = new Date(m.getFullYear(), m.getMonth() + 1, 0);
     const from = iso(m), to = iso(last);
@@ -443,9 +445,8 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
     weekdayIndex(lesson.weekday) === date.getDay() &&
     (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === weekTypeForDate(date)) &&
     (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter)
-  ).filter(lesson => lessonSubjectFilter === 'all' || lesson.subject === lessonSubjectFilter).sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
-  const lessonSubjects = [...new Set((schedule?.lessons ?? []).map(lesson => lesson.subject).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
-  const dayLessons = lessonsForDate(selectedDate).filter(lesson => lessonSubjectFilter === 'all' || lesson.subject === lessonSubjectFilter);
+  ).sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
+  const dayLessons = lessonsForDate(selectedDate);
   const dayItems = items.filter(h => h.due_date === sel);
   const dayEvents = events.filter(event => iso(new Date(event.scheduled_at)) === sel);
   const hideEvent = async (id: string) => {
@@ -471,7 +472,6 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
       <div className="grid grid-cols-7 gap-y-1">{cells.map((d, i) => d === null ? <div key={i} /> : (
         <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : lessonsForDate(new Date(key(d) + 'T12:00:00')).length ? 'bg-sky-500/10 font-medium text-sky-700 dark:text-sky-300' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
-            {lessonsForDate(new Date(key(d) + 'T12:00:00')).length > 0 && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-sky-500'}`} />}
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
 
@@ -482,13 +482,6 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         {schedule?.schedule_group && <div className="mb-3 space-y-2">
           <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
             <span className="px-2 text-xs font-medium text-muted">{weekType === 'upper' ? 'Верхняя неделя' : 'Нижняя неделя'}</span>
-          </div>
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
-            <label htmlFor="calendar-subject-filter" className="px-2 text-xs font-medium text-muted">Предмет</label>
-            <select id="calendar-subject-filter" value={lessonSubjectFilter} onChange={e => setLessonSubjectFilter(e.target.value)} className="max-w-[65%] rounded-lg border border-line bg-bg px-3 py-2 text-sm">
-              <option value="all">Все предметы</option>
-              {lessonSubjects.map(subject => <option key={subject} value={subject}>{subjectLabel(subject)}</option>)}
-            </select>
           </div>
           <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
             <span className="px-2 text-xs font-medium text-muted">Подгруппа</span>
