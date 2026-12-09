@@ -154,32 +154,31 @@ export function extractGroupSubjects(book, group) {
     }
     let carriedDay = '', carriedWeek = null;
     const columnWeeks = new Map(groupColumns.map(ci => [ci, detectWeek(rows.slice(0, groupRow + 1).map(row => row[ci]).join(' '))]));
-    // In MISIS workbooks, each numbered lesson is two adjacent rows:
-    // first row = upper week, second row = lower week; time is merged vertically.
-    // MISIS places the lesson time in one shared column (usually "Время"),
-    // not beside each group. Use that column for both rows of merged week pairs.
-    const timeColumn = (rows[groupRow] ?? []).findIndex(cell => /^(время|время занятий|пара)$/i.test(norm(cell)));
-    const timeForRow = (row, column) => {
-      if (timeColumn >= 0 && extractTime(row[timeColumn])) return extractTime(row[timeColumn]);
-      let best = '', distance = Infinity;
-      row.forEach((cell, index) => {
-        if (!TIME.test(norm(cell))) return;
-        const nextDistance = Math.abs(index - column);
-        if (nextDistance < distance) { best = extractTime(cell); distance = nextDistance; }
-      });
-      return best;
-    };
-    const hasPairedWeekRows = rows.some((row, ri) => {
-      const next = rows[ri + 1];
-      return Boolean(next) && groupColumns.some(ci =>
-        Boolean(timeForRow(row, ci)) && !timeForRow(next, ci) && Boolean(norm(next[ci]))
-      );
-    });
+    // Time column: the header "Время" if present, otherwise the column with most time ranges.
+    // Only this column is trusted for lesson time. Taking any time from the same row
+    // gave lower-week rows the time of an unrelated lesson (bug seen in БЭК-26-6-7).
+    const timeCol = (() => {
+      const header = (rows[groupRow] ?? []).findIndex(cell => /^(время|время занятий|пара)$/i.test(norm(cell)));
+      if (header >= 0) return header;
+      const counts = new Map();
+      rows.forEach(row => row.forEach((cell, ci) => { if (TIME.test(norm(cell))) counts.set(ci, (counts.get(ci) || 0) + 1); }));
+      return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1;
+    })();
+    const rowTimeOf = row => (timeCol >= 0 ? extractTime(row[timeCol] ?? '') : '');
+    // MISIS layout: a slot is two rows, upper week then lower week. The time is written only on the first row.
+    const hasPairedWeekRows = rows.some((row, ri) => Boolean(rowTimeOf(row)) && !rowTimeOf(rows[ri + 1] ?? []) &&
+      groupColumns.some(ci => Boolean(norm((rows[ri + 1] ?? [])[ci]))));
+    let slotTime = '', slotRow = -Infinity;
+    let upperOfSlot = new Map(); // column -> { lesson, text } for the upper row of the current slot
     for (let ri = groupRow + 1; ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
       const dayCell = norm(row.find(x => DAY.test(norm(x))) ?? '');
       if (DAY.test(dayCell)) carriedDay = dayCell;
       if (detectWeek(row.join(' '))) carriedWeek = detectWeek(row.join(' '));
+      const ownTime = rowTimeOf(row);
+      if (ownTime) { slotTime = ownTime; slotRow = ri; upperOfSlot = new Map(); }
+      const isLowerRow = hasPairedWeekRows && !ownTime && ri - slotRow === 1;
+      const slotForRow = ri - slotRow <= 1 ? slotTime : '';
       for (const ci of groupColumns) {
         const cellLines = String(row[ci] ?? '').split(/\r?\n/).map(norm).filter(Boolean);
         const raw = cellLines[0] ?? norm(row[ci]);
@@ -188,24 +187,25 @@ export function extractGroupSubjects(book, group) {
         if (TIME_ONLY.test(raw) || /^\d{1,2}[.:]\d{2}$/.test(raw) || /^\d{1,2}\.\d{1,2}(?:\.\d{2,4})?$/.test(raw)) continue;
         const subject = addSubject(raw);
         if (subject.length < 3) continue;
-        const day = carriedDay;
-        const rowTime = timeForRow(row, ci);
-        const previousRow = rows[ri - 1] ?? [];
-        const previousTime = timeForRow(previousRow, ci);
-        const isLowerWeekRow = hasPairedWeekRows && !rowTime && Boolean(previousTime);
-        const time = extractTime(raw) || rowTime || (isLowerWeekRow ? previousTime : '');
+        const cellText = cellLines.join(' | ');
+        // Same lesson in both weeks: one entry with week_type "both" instead of two copies.
+        const upper = upperOfSlot.get(ci);
+        if (isLowerRow && upper && upper.text === cellText) { upper.lesson.week_type = 'both'; continue; }
+        const time = extractTime(raw) || ownTime || (isLowerRow ? slotForRow : '');
         const explicitWeek = detectWeek(row[ci]) || detectWeek(cellLines.join(' ')) || columnWeeks.get(ci);
         const week_type = explicitWeek || (hasPairedWeekRows
-          ? rowTime ? 'upper' : isLowerWeekRow ? 'lower' : 'both'
+          ? ownTime ? 'upper' : isLowerRow ? 'lower' : 'both'
           : carriedWeek || 'both');
         const lesson_type = detectLessonType([row[ci], ...cellLines.slice(1)].join(' '));
         const subgroupHeader = norm((rows[groupRow + 1] ?? [])[ci]);
         const subgroup = /^[12]$/.test(subgroupHeader) ? subgroupHeader : 'both';
         const room = norm(row[ci + 1] ?? '') || norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
-        if (day || time) lessons.push({
-          day, time, subject, teacher: cellLines[1] ?? '', room, week_type, lesson_type, subgroup,
+        const lesson = {
+          day: carriedDay, time, subject, teacher: cellLines[1] ?? '', room, week_type, lesson_type, subgroup,
           source_sheet: sheetName, source_row: ri + 1
-        });
+        };
+        if (lesson.day || lesson.time) lessons.push(lesson);
+        if (ownTime) upperOfSlot.set(ci, { lesson, text: cellText });
       }
     }
   }
