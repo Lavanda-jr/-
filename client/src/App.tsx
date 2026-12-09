@@ -60,9 +60,11 @@ function All({ subjects, onOpen, rev }: { subjects: Subject[]; onOpen: (h: HW) =
       {[{ id: 0, name: 'Все' }, ...subjects].map(s => (
         <button key={s.id} onClick={() => setSub(s.id)} className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm ${sub === s.id ? 'border-accent bg-accent text-white' : 'border-line bg-card text-muted'}`}>{s.name}</button>))}
     </div>
-    <label className="mb-6 flex items-center gap-2 text-sm text-muted">С даты
-      <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" />
-      {from && <button onClick={() => setFrom('')} className="text-accent">Все даты</button>}</label>
+    <div className="mb-6 flex min-h-10 items-center gap-3 text-sm text-muted">
+      {from
+        ? <><label className="flex items-center gap-2">С даты <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" /></label><button onClick={() => setFrom('')} className="shrink-0 text-accent">Все даты</button></>
+        : <><span className="rounded-lg bg-card px-3 py-2">Показаны все даты</span><button onClick={() => setFrom(addDays(0))} className="text-accent">Выбрать дату</button></>}
+    </div>
     <List items={items} onOpen={onOpen} />
   </div>;
 }
@@ -167,7 +169,7 @@ const box = 'divide-y divide-line overflow-hidden rounded-2xl border border-line
 function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupChange }: { me: User; groups: Group[]; g: Group; bot: string | null; onPick: (g: Group) => void; onAdd: () => void; onProfileChange: (u: User) => void; onGroupChange: (g: Group) => void }) {
   const [code, setCode] = useState(''), [members, setMembers] = useState<Member[]>([]);
   const [nickname, setNickname] = useState(me.display_name ?? ''), [groupName, setGroupName] = useState(g.name);
-  const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState('');
+  const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [catalogLoading, setCatalogLoading] = useState(false), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState('');
   const [schedule, setSchedule] = useState<ScheduleState | null>(null), [scheduleBusy, setScheduleBusy] = useState(false), [scheduleError, setScheduleError] = useState(''), [scheduleMessage, setScheduleMessage] = useState('');
   const [profileError, setProfileError] = useState(''), [groupError, setGroupError] = useState('');
   useEffect(() => { setNickname(me.display_name ?? ''); }, [me.display_name]);
@@ -183,11 +185,16 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
   const admin = g.role === 'admin';
   useEffect(() => {
     api<ScheduleState>('/schedule/current').then(setSchedule).catch(() => {});
-    if (!admin) { setCatalog([]); return; }
+    if (!admin) { setCatalog([]); setCatalogLoading(false); return; }
+    let active = true;
+    setCatalogLoading(true); setScheduleError('');
     api<{ institutes: ScheduleInstitute[] }>('/schedule/catalog').then(r => {
+      if (!active) return;
       setCatalog(r.institutes);
       setInstitute(current => current || r.institutes.find(x => x.name === 'Институт экономики и управления')?.name || r.institutes[0]?.name || '');
-    }).catch(e => setScheduleError(e.message));
+    }).catch(e => { if (active) setScheduleError(e.message); })
+      .finally(() => { if (active) setCatalogLoading(false); });
+    return () => { active = false; };
   }, [admin, g.id]);
   const importSchedule = async (groupCode: string) => {
     setScheduleBusy(true); setScheduleError(''); setScheduleMessage('');
@@ -224,12 +231,19 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
       <div className="flex gap-2"><input value={nickname} onChange={e => setNickname(e.target.value)} maxLength={40} placeholder={me.first_name} className={field + ' min-w-0'} /><button onClick={saveNickname} className="shrink-0 rounded-xl bg-accent px-3 text-sm text-white">Сохранить</button></div>
       {profileError && <p className="mt-2 text-sm text-red-500">{profileError}</p>}
     </div>
-    <h3 className={lbl}>Мои группы</h3>
-    <div className={box}>
-      {groups.map(x => <button key={x.id} onClick={() => onPick(x)} className="flex w-full items-center justify-between px-4 py-3 text-left">
-        <span className={x.id === g.id ? 'font-medium' : ''}>{x.name}</span>
-        <span className={`text-xs ${x.id === g.id ? 'text-accent' : 'text-muted'}`}>{x.id === g.id ? '● ' : ''}{ROLE[x.role]}</span></button>)}
-      <button onClick={onAdd} className="w-full px-4 py-3 text-left text-accent">＋ Создать группу или войти по коду</button></div>
+    <div className="mt-4 rounded-2xl border border-line bg-card p-4">
+      <div className="flex items-center justify-between gap-3"><div className="min-w-0"><div className="text-xs text-muted">Текущая группа</div><div className="truncate text-lg font-semibold">{g.name}</div></div><span className="shrink-0 rounded-full bg-accent/10 px-3 py-1 text-xs font-medium text-accent">{ROLE[g.role]}</span></div>
+      {admin && <div className="mt-3 border-t border-line pt-3"><label className="mb-2 block text-sm text-muted">Название группы в приложении</label><div className="flex gap-2"><input value={groupName} onChange={e => setGroupName(e.target.value)} maxLength={60} className={field + ' min-w-0'} /><button onClick={saveGroupName} className="shrink-0 rounded-xl bg-accent px-3 text-sm text-white">Сохранить</button></div>{groupError && <p className="mt-2 text-sm text-red-500">{groupError}</p>}</div>}
+    </div>
+    <details className="mt-5 rounded-2xl border border-line bg-card">
+      <summary className="cursor-pointer list-none px-4 py-4 font-medium">Мои группы <span className="float-right text-muted">⌄</span></summary>
+      <div className="border-t border-line">
+        {groups.map(x => <button key={x.id} onClick={() => onPick(x)} className="flex w-full items-center justify-between px-4 py-3 text-left">
+          <span className={x.id === g.id ? 'font-medium' : ''}>{x.name}</span>
+          <span className={`text-xs ${x.id === g.id ? 'text-accent' : 'text-muted'}`}>{x.id === g.id ? '● ' : ''}{ROLE[x.role]}</span></button>)}
+        <button onClick={onAdd} className="w-full px-4 py-3 text-left text-accent">＋ Создать группу или войти по коду</button>
+      </div>
+    </details>
     <h3 className={lbl}>Учебное расписание</h3>
     <div className="rounded-2xl border border-line bg-card p-4">
       {schedule?.schedule_group
@@ -242,26 +256,23 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
         : <p className="text-sm text-muted">Администратор группы ещё не привязал расписание МИСИС.</p>}
     </div>
     {admin && <>
-      <h3 className={lbl}>Название группы</h3>
-      <div className="rounded-2xl border border-line bg-card p-4">
-        <div className="flex gap-2"><input value={groupName} onChange={e => setGroupName(e.target.value)} maxLength={60} className={field + ' min-w-0'} /><button onClick={saveGroupName} className="shrink-0 rounded-xl bg-accent px-3 text-sm text-white">Сохранить</button></div>
-        {groupError && <p className="mt-2 text-sm text-red-500">{groupError}</p>}
-      </div>
       <h3 className={lbl}>Расписание МИСИС</h3>
       <div className="rounded-2xl border border-line bg-card p-4">
         {schedule?.schedule_group
           ? <div className="mb-3 rounded-xl bg-accent/5 p-3"><div className="text-sm font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute} · {schedule.lessons.length} распознанных пар</div>{schedule.schedule_synced_at && <div className="mt-1 text-xs text-muted">Обновлено: {new Date(schedule.schedule_synced_at).toLocaleString('ru-RU')}</div>}</div>
           : <p className="mb-3 text-sm text-muted">Учебная группа ещё не привязана. Выбери институт и найди свою группу в каталоге.</p>}
         <label className="mb-1 block text-xs text-muted">Институт</label>
-        <select value={institute} onChange={e => { setInstitute(e.target.value); setGroupSearch(''); }} className={field + ' mb-3'}>
-          {catalog.map(item => <option key={item.name} value={item.name}>{item.name}{item.error ? ' · недоступен' : ` · ${item.groups.length}`}</option>)}
-        </select>
-        <input value={groupSearch} onChange={e => setGroupSearch(e.target.value)} placeholder="Найти группу по коду…" className={field + ' mb-2'} />
-        <div className="max-h-52 overflow-y-auto rounded-xl border border-line">
+        {catalogLoading
+          ? <div className="rounded-xl bg-bg px-3 py-4 text-sm text-muted">Загружаю и читаю файлы расписания МИСИС… Это может занять до минуты.</div>
+          : <><select value={institute} onChange={e => { setInstitute(e.target.value); setGroupSearch(''); }} className={field + ' mb-3'} disabled={!catalog.length}>
+            {catalog.map(item => <option key={item.name} value={item.name}>{item.name}{item.error ? ' · ошибка чтения файла' : ` · ${item.groups.length} групп`}</option>)}
+          </select>
+          <input value={groupSearch} onChange={e => setGroupSearch(e.target.value)} placeholder="Найти группу по коду…" className={field + ' mb-2'} />
+          <div className="max-h-52 overflow-y-auto rounded-xl border border-line">
           {!selectedInstitute?.groups.length ? <p className="p-3 text-sm text-muted">{selectedInstitute?.error || 'В каталоге пока нет групп для этого института'}</p>
             : !filteredGroups.length ? <p className="p-3 text-sm text-muted">Ничего не найдено</p>
             : filteredGroups.map(code => <button key={code} disabled={scheduleBusy} onClick={() => importSchedule(code)} className={`block w-full border-b border-line px-3 py-2.5 text-left text-sm last:border-0 disabled:opacity-50 ${schedule?.schedule_group === code ? 'bg-accent/10 text-accent font-medium' : ''}`}>{code}{schedule?.schedule_group === code ? ' · выбрана' : ''}</button>)}
-        </div>
+          </div></>}
         <p className="mt-2 text-xs text-muted">Показываю до 100 совпадений. Предметы из Excel добавляются в список предметов группы; существующие задания не удаляются.</p>
         {scheduleBusy && <p className="mt-2 text-sm text-muted">Скачиваю и разбираю расписание…</p>}
         {scheduleMessage && <p className="mt-2 text-sm text-emerald-600">{scheduleMessage}</p>}
@@ -419,7 +430,7 @@ function ReminderForm({ onDone, onCancel, initial, isAdmin }: { onDone: () => vo
   };
   return <div className="fade space-y-3">
     <div className="flex items-center gap-3"><button onClick={onCancel} className="text-accent">‹ Назад</button><h1 className="text-3xl font-semibold tracking-tight">Напоминание</h1></div>
-    <p className="text-sm text-muted">{isAdmin ? 'Это напоминание получат все участники группы.' : 'Личное напоминание — его увидишь только ты.'}</p>
+    <p className="text-sm text-muted">{isAdmin ? 'Общее напоминание: его получат все участники текущей группы.' : 'Личное напоминание — его увидишь только ты.'}</p>
     <input value={title} onChange={e => setTitle(e.target.value)} maxLength={120} placeholder="О чём напомнить?" className={field} />
     <textarea value={body} onChange={e => setBody(e.target.value)} maxLength={1000} rows={4} placeholder="Подробности (необязательно)" className={field + ' resize-none'} />
     <label className="block text-sm text-muted">Когда напомнить</label>
@@ -475,8 +486,8 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
       <h1 className="text-3xl font-semibold tracking-tight">Уведомления</h1>
     </div>
     <div className="mb-4 flex gap-2">
-      {isAdmin && <button onClick={onCreateEvent} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium">＋ Событие</button>}
-      <button onClick={onCreate} className="flex-1 rounded-xl bg-accent px-3 py-3 text-sm font-medium text-white">＋ Напоминание</button>
+      {isAdmin && <button onClick={onCreateEvent} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium active:bg-line/60">＋ Общее событие</button>}
+      <button onClick={onCreate} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium active:bg-line/60">＋ {isAdmin ? 'Общее напоминание' : 'Личное напоминание'}</button>
     </div>
     <div className="mb-4 flex rounded-xl border border-line bg-card p-1">
       {([['events','События'],['reminders','Напоминания']] as const).map(([key,title]) => <button key={key} onClick={() => setFilter(key)} className={`flex-1 rounded-lg py-2 text-sm ${filter===key?'bg-accent text-white':'text-muted'}`}>{title}</button>)}
