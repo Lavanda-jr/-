@@ -381,17 +381,17 @@ function Cal({ onOpen, rev }: { onOpen: (h: HW) => void; rev: number }) {
         <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
-            {events.some(event => event.scheduled_at.slice(0, 10) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
+            {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
           </span>
         </button>))}</div>
       <div className="mt-6 space-y-3">
-        {events.filter(event => event.scheduled_at.slice(0, 10) === sel).map(event => <div key={event.id} className="rounded-2xl border border-line bg-card p-4">
+        {events.filter(event => iso(new Date(event.scheduled_at)) === sel).map(event => <div key={event.id} className="rounded-2xl border border-line bg-card p-4">
           <div className="text-xs font-medium text-emerald-600">СОБЫТИЕ · {new Date(event.scheduled_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
           <div className="mt-1 font-medium">{event.title}</div>
           {event.body && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{event.body}</p>}
         </div>)}
         {items.some(h => h.due_date === sel) ? <List items={items.filter(h => h.due_date === sel)} onOpen={onOpen} />
-          : !events.some(event => event.scheduled_at.slice(0, 10) === sel) ? <p className="py-12 text-center text-muted">На эту дату нет заданий и событий</p> : null}
+          : !events.some(event => iso(new Date(event.scheduled_at)) === sel) ? <p className="py-12 text-center text-muted">На эту дату нет заданий и событий</p> : null}
       </div>
     </>}
   </div>;
