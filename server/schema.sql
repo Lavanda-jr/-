@@ -111,3 +111,30 @@ CREATE INDEX IF NOT EXISTS schedule_lessons_group ON schedule_lessons(group_id, 
 
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS broadcast_id UUID;
 CREATE INDEX IF NOT EXISTS notifications_broadcast ON notifications(broadcast_id) WHERE broadcast_id IS NOT NULL;
+
+
+-- Общий кэш расписаний МИСИС: пользователи читают уже разобранные данные из БД.
+CREATE TABLE IF NOT EXISTS schedule_catalog_institutes (
+  institute_name TEXT PRIMARY KEY,
+  source_url TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','ready','error')),
+  error TEXT,
+  synced_at TIMESTAMPTZ,
+  group_count INT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS schedule_catalog_groups (
+  institute_name TEXT NOT NULL REFERENCES schedule_catalog_institutes(institute_name) ON DELETE CASCADE,
+  group_code TEXT NOT NULL,
+  subjects JSONB NOT NULL DEFAULT '[]'::jsonb,
+  lessons JSONB NOT NULL DEFAULT '[]'::jsonb,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (institute_name, group_code)
+);
+CREATE INDEX IF NOT EXISTS schedule_catalog_group_search
+  ON schedule_catalog_groups (institute_name, group_code);
+
+-- События группы имеют отдельную дату/время и отображаются в календаре.
+CREATE INDEX IF NOT EXISTS notifications_group_events_date
+  ON notifications(group_id, scheduled_at)
+  WHERE type='group_event';
