@@ -88,12 +88,13 @@ function extractGroupSubjects(book, group) {
       }
     }));
     const sheetIsGroup = isGroup(sheetName) && [...sheetName.matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target);
-    groupColumns = [...new Set(groupColumns)];\n    if (!groupColumns.length && !sheetIsGroup) continue;
+    groupColumns = [...new Set(groupColumns)];
+    if (!groupColumns.length && !sheetIsGroup) continue;
     if (sheetIsGroup) groupColumns = [...new Set(rows.flatMap(row => row.map((_, i) => i)))];
     for (let ri = Math.max(0, groupRow + 1); ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
       for (const ci of groupColumns) {
-        const cellLines = String(row[ci] ?? '').split(/\\r?\\n/).map(norm).filter(Boolean);
+        const cellLines = String(row[ci] ?? '').split(/\r?\n/).map(norm).filter(Boolean);
         const raw = cellLines[0] ?? norm(row[ci]);
         const teacherFromCell = cellLines[1] ?? '';
         if (!raw || isGroup(raw) || raw.length < 3 || raw.length > 180) continue;
@@ -101,13 +102,12 @@ function extractGroupSubjects(book, group) {
         if (TIME.test(raw) || /^\d{1,2}[.:]\d{2}$/.test(raw) || /^\d{1,2}\.\d{1,2}(?:\.\d{2,4})?$/.test(raw)) continue;
         const clean = raw.replace(/\s*[([]?(?:лекция|практика|семинар|лаб(?:ораторная)?)[)\]]?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
         if (clean.length >= 3 && !DAY.test(clean)) names.add(clean);
-        const context = row.map(norm).filter(Boolean).join(' | ');
         const day = row.find(x => DAY.test(norm(x))) ?? '';
         const time = row.find(x => TIME.test(norm(x))) ?? '';
         const room = row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '';
         if (clean.length >= 3 && (day || time)) lessons.push({
           day: norm(day), time: norm(time), subject: clean,
-          teacher: '', room: norm(room), source_sheet: sheetName, source_row: ri + 1
+          teacher: teacherFromCell, room: norm(room), source_sheet: sheetName, source_row: ri + 1
         });
       }
     }
