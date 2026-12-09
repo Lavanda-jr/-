@@ -109,7 +109,7 @@ async function syncScheduleSubjects(client, groupId, userId, names) {
   if (subjects.length) {
     await client.query(
       `INSERT INTO subjects (name, created_by, group_id, source)
-       SELECT name, $2, $3, 'schedule' FROM unnest($1::text[]) AS name
+       SELECT imported.subject_name, $2, $3, 'schedule' FROM unnest($1::text[]) AS imported(subject_name)
        ON CONFLICT (group_id, name) DO NOTHING`,
       [subjects, userId, groupId]
     );
