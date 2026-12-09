@@ -203,15 +203,15 @@ app.post('/api/reminders', wrap(async (req, res) => {
 }));
 app.get('/api/events', wrap(async (req, res) => {
   const query = z.object({
-    from: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
-    to: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/)
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
   }).parse(req.query);
   const { rows } = await pool.query(
     `SELECT id, title, body, scheduled_at, created_at, read_at
      FROM notifications
      WHERE group_id=$1 AND user_id=$2 AND type='group_event'
-       AND scheduled_at >= $3::date
-       AND scheduled_at < ($4::date + interval '1 day')
+       AND scheduled_at >= ($3::date - interval '1 day')
+       AND scheduled_at < ($4::date + interval '2 day')
      ORDER BY scheduled_at, id`,
     [req.gid, req.user.id, query.from, query.to]
   );
