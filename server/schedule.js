@@ -192,7 +192,7 @@ export async function refreshScheduleCatalog(pool) {
       catch (error) {
         await client.query(
           "INSERT INTO schedule_catalog_institutes (institute_name,status,error,updated_at) " +
-          "SELECT name,'error',$2,now() FROM unnest($1::text[]) AS name " +
+          "SELECT name,'error',$2,now() FROM unnest($1::text[]) AS u(name) " +
           "ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
           [INSTITUTES, error?.message || 'Официальная страница расписания недоступна']
         );
