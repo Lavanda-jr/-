@@ -329,7 +329,26 @@ async function notifyGroup({ groupId, actorId, homeworkId, type, title, body }) 
 }
 
 app.get('/api/subjects', wrap(async (req, res) =>
-  res.json((await pool.query('SELECT id, name FROM subjects WHERE group_id=$1 ORDER BY name', [req.gid])).rows)));
+  res.json((await pool.query('SELECT id, name, source, created_by FROM subjects WHERE group_id=$1 ORDER BY name', [req.gid])).rows)));
+
+app.delete('/api/subjects/:id', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректный предмет' });
+  const { rows } = await pool.query(
+    'SELECT id, source, created_by FROM subjects WHERE id=$1 AND group_id=$2',
+    [id, req.gid]
+  );
+  const subject = rows[0];
+  if (!subject) return res.status(404).json({ error: 'Предмет не найден в этой группе' });
+  if (subject.source === 'schedule') return res.status(403).json({ error: 'Предмет из расписания нельзя удалить вручную' });
+  if (!canEditAny(req.role) && String(subject.created_by) !== String(req.user.id)) {
+    return res.status(403).json({ error: 'Можно удалить только предмет, который добавил ты' });
+  }
+  const used = await pool.query('SELECT 1 FROM homework WHERE subject_id=$1 AND group_id=$2 LIMIT 1', [id, req.gid]);
+  if (used.rowCount) return res.status(409).json({ error: 'К этому предмету привязаны задания. Сначала перенеси или удали их.' });
+  await pool.query('DELETE FROM subjects WHERE id=$1 AND group_id=$2', [id, req.gid]);
+  res.status(204).end();
+}));
 
 const SELECT = `SELECT h.*, s.name AS subject_name, COALESCE(u.display_name, u.first_name) AS author
   FROM homework h JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by`;

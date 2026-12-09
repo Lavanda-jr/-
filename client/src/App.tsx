@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 const tg = (window as any).Telegram?.WebApp;
 type HW = { id: number; subject_id: number; subject_name: string; due_date: string; description: string; teacher?: string | null; link?: string | null; author: string; created_by: string; progress_status?: Exclude<ProgressStatus, 'not_started'> | null };
-type Subject = { id: number; name: string };
+type Subject = { id: number; name: string; source?: 'manual' | 'schedule'; created_by?: string | number };
 type ProgressStatus = 'not_started' | 'in_progress' | 'done';
 const PROGRESS_LABEL: Record<ProgressStatus, string> = {
   not_started: 'Не начинал',
@@ -205,12 +205,12 @@ const ROLE: Record<Role, string> = { admin: 'Админ', editor: 'Редакт�
 const lbl = 'mb-2 mt-8 px-1 text-xs font-medium uppercase tracking-wider text-muted';
 const box = 'divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card';
 
-function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupChange }: { me: User; groups: Group[]; g: Group; bot: string | null; onPick: (g: Group) => void; onAdd: () => void; onProfileChange: (u: User) => void; onGroupChange: (g: Group) => void }) {
+function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onPick, onAdd, onProfileChange, onGroupChange }: { me: User; groups: Group[]; g: Group; bot: string | null; subjects: Subject[]; onDeleteSubject: (id: number) => void; onPick: (g: Group) => void; onAdd: () => void; onProfileChange: (u: User) => void; onGroupChange: (g: Group) => void }) {
   const [code, setCode] = useState(''), [members, setMembers] = useState<Member[]>([]);
   const [nickname, setNickname] = useState(me.display_name ?? ''), [groupName, setGroupName] = useState(g.name);
   const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [catalogLoading, setCatalogLoading] = useState(false), [catalogRefreshing, setCatalogRefreshing] = useState(false), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState(''), [showGroupPicker, setShowGroupPicker] = useState(false);
   const [schedule, setSchedule] = useState<ScheduleState | null>(null), [scheduleBusy, setScheduleBusy] = useState(false), [scheduleError, setScheduleError] = useState(''), [scheduleMessage, setScheduleMessage] = useState('');
-  const [profileError, setProfileError] = useState(''), [groupError, setGroupError] = useState('');
+  const [profileError, setProfileError] = useState(''), [groupError, setGroupError] = useState(''), [subjectError, setSubjectError] = useState(''), [deletingSubject, setDeletingSubject] = useState<number | null>(null);
   useEffect(() => { setNickname(me.display_name ?? ''); }, [me.display_name]);
   useEffect(() => { setGroupName(g.name); }, [g.id, g.name]);
   const saveNickname = async () => {
@@ -292,6 +292,29 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
         <button onClick={onAdd} className="w-full px-4 py-3 text-left text-accent">＋ Создать группу или войти по коду</button>
       </div>
     </details>
+    <details className="mt-5 rounded-2xl border border-line bg-card">
+      <summary className="cursor-pointer list-none px-4 py-4 font-medium">Предметы группы · {subjects.length} <span className="float-right text-muted">⌄</span></summary>
+      <div className="border-t border-line p-4">
+        <p className="mb-3 text-xs text-muted">Здесь можно удалить случайно добавленные вручную предметы. Предметы из расписания управляются автоматически.</p>
+        {subjects.filter(s => s.source !== 'schedule').length === 0
+          ? <p className="text-sm text-muted">Вручную добавленных предметов нет.</p>
+          : <div className="space-y-2">{subjects.filter(s => s.source !== 'schedule').map(s => <div key={s.id} className="flex items-center justify-between gap-3 rounded-xl bg-bg px-3 py-2.5">
+              <span className="min-w-0 text-sm">{subjectLabel(s.name)}</span>
+              <button disabled={deletingSubject === s.id} onClick={() => {
+                const remove = async (ok: boolean) => {
+                  if (!ok) return;
+                  setDeletingSubject(s.id); setSubjectError('');
+                  try { await api('/subjects/' + s.id, { method: 'DELETE' }); onDeleteSubject(s.id); }
+                  catch (e: any) { setSubjectError(e.message); }
+                  finally { setDeletingSubject(null); }
+                };
+                if (tg?.showConfirm) tg.showConfirm('Удалить предмет «' + s.name + '»? Если к нему привязаны задания, сначала нужно перенести или удалить их.', remove);
+                else remove(window.confirm('Удалить предмет «' + s.name + '»?'));
+              }} className="shrink-0 text-sm text-red-500 disabled:opacity-50">{deletingSubject === s.id ? '…' : 'Удалить'}</button>
+            </div>)}</div>}
+        {subjectError && <p className="mt-3 text-sm text-red-500">{subjectError}</p>}
+      </div>
+    </details>
     <h3 className={lbl}>Расписание группы</h3>
     <div className="rounded-2xl border border-line bg-card p-4">
       {schedule?.schedule_group
@@ -358,7 +381,7 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
 
 type CalendarEvent = { id: string; title: string; body: string; scheduled_at: string; created_at: string; read_at: string | null };
 
-function Cal({ onOpen, onCreateHomework, onLessonHomework, onCreateEvent, isAdmin, rev }: { onOpen: (h: HW) => void; onCreateHomework: (date: string) => void; onLessonHomework: (date: string, subject: string) => void; onCreateEvent: (date: string) => void; isAdmin: boolean; rev: number }) {
+function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEvent, isAdmin, rev }: { subjects: Subject[]; onOpen: (h: HW) => void; onCreateHomework: (date: string) => void; onLessonHomework: (date: string, subject: string) => void; onCreateEvent: (date: string) => void; isAdmin: boolean; rev: number }) {
   const [m, setM] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [sel, setSel] = useState(iso(new Date())), [items, setItems] = useState<HW[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -391,14 +414,19 @@ function Cal({ onOpen, onCreateHomework, onLessonHomework, onCreateEvent, isAdmi
   };
   // Week 1 is upper; parity changes every Monday.
   // The week is fixed by the date; there is no manual switch.
-  const weekType = academicWeekNumber(selectedDate) % 2 ? 'upper' : 'lower';
-    const weekdayIndex = (value: string) => {
+  const weekTypeForDate = (date: Date) => academicWeekNumber(date) % 2 ? 'upper' : 'lower';
+  const weekType = weekTypeForDate(selectedDate);
+  const weekdayIndex = (value: string) => {
     const v = value.toLowerCase().replace(/ё/g, 'е').replace(/\./g, '').trim();
     const names = [['вс','воскресенье'],['пн','понедельник'],['вт','вторник'],['ср','среда'],['чт','четверг'],['пт','пятница'],['сб','суббота']];
     return names.findIndex(parts => parts.some(part => v === part || v.startsWith(part)));
   };
-  const dayLessons = (schedule?.lessons ?? []).filter(lesson => weekdayIndex(lesson.weekday) === selectedDate.getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === weekType) && (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter))
-    .sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
+  const lessonsForDate = (date: Date) => (schedule?.lessons ?? []).filter(lesson =>
+    weekdayIndex(lesson.weekday) === date.getDay() &&
+    (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === weekTypeForDate(date)) &&
+    (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter)
+  ).sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
+  const dayLessons = lessonsForDate(selectedDate);
   const dayItems = items.filter(h => h.due_date === sel);
   const dayEvents = events.filter(event => iso(new Date(event.scheduled_at)) === sel);
   const hideEvent = async (id: string) => {
@@ -422,8 +450,9 @@ function Cal({ onOpen, onCreateHomework, onLessonHomework, onCreateEvent, isAdmi
       </div>
       <div className="grid grid-cols-7 text-center text-xs text-muted">{['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => <div key={d} className="py-2">{d}</div>)}</div>
       <div className="grid grid-cols-7 gap-y-1">{cells.map((d, i) => d === null ? <div key={i} /> : (
-        <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
+        <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : lessonsForDate(new Date(key(d) + 'T12:00:00')).length ? 'bg-sky-500/10 font-medium text-sky-700 dark:text-sky-300' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
+            {lessonsForDate(new Date(key(d) + 'T12:00:00')).length > 0 && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-sky-500'}`} />}
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
 
@@ -458,7 +487,7 @@ function Cal({ onOpen, onCreateHomework, onLessonHomework, onCreateEvent, isAdmi
             {isAdmin && <button onClick={() => deleteEvent(event.id)} className="text-red-500">Удалить у всех</button>}
           </div>
         </div>)}
-        {dayItems.length > 0 && <List items={dayItems} onOpen={onOpen} />}
+        {dayItems.length > 0 && <List items={dayItems} subjects={subjects} onOpen={onOpen} />}
         {dayLessons.length === 0 && dayEvents.length === 0 && dayItems.length === 0 && <p className="py-10 text-center text-sm text-muted">На эту дату пока нет пар, событий и заданий.</p>}
         {isAdmin && <button onClick={() => onCreateEvent(sel)} className="mt-4 w-full rounded-xl border border-line bg-card py-3 text-sm font-medium">＋ Общее событие на эту дату</button>}
       </div>
@@ -711,10 +740,10 @@ export default function App() {
       : open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
       : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
       : tab === 'assignments' ? <All subjects={subjects} groupId={g.id} onOpen={setOpen} onCreate={() => { setHomeworkSubject(null); setHomeworkDate(addDays(1)); }} rev={rev} />
-      : tab === 'cal' ? <Cal onOpen={setOpen} onCreateHomework={d => { setHomeworkSubject(null); setHomeworkDate(d); }} onLessonHomework={(d, subj) => { setHomeworkSubject(subj); setHomeworkDate(d); }} onCreateEvent={date => { setEventDate(date); setEventCreate(true); }} isAdmin={g.role === 'admin'} rev={rev} />
+      : tab === 'cal' ? <Cal subjects={subjects} onOpen={setOpen} onCreateHomework={d => { setHomeworkSubject(null); setHomeworkDate(d); }} onLessonHomework={(d, subj) => { setHomeworkSubject(subj); setHomeworkDate(d); }} onCreateEvent={date => { setEventDate(date); setEventCreate(true); }} isAdmin={g.role === 'admin'} rev={rev} />
       : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} userId={String(me.user.id)} isAdmin={g.role === 'admin'} onCreateEvent={() => { setEventDate(addDays(0)); setEventCreate(true); }} onCreate={() => { setReminderEdit(null); setTab('notifications'); setReminderEdit({ id: 'new', homework_id: null, type: 'custom_reminder', title: '', body: '', created_at: new Date().toISOString(), scheduled_at: null, read_at: null }); }} onEditReminder={setReminderEdit} />
       
-      : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} onPick={pick} onAdd={() => setAdding(true)}
+      : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} subjects={subjects} onDeleteSubject={id => setSubjects(prev => prev.filter(s => s.id !== id))} onPick={pick} onAdd={() => setAdding(true)}
           onProfileChange={u => setMe(prev => prev ? { ...prev, user: u } : prev)}
           onGroupChange={next => { setG(next); setMe(prev => prev ? { ...prev, groups: prev.groups.map(x => x.id === next.id ? next : x) } : prev); }} />}
     <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
