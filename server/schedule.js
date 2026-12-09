@@ -13,7 +13,7 @@ const INSTITUTES = [
   'Институт физики и квантовой инженерии'
 ];
 const norm = value => String(value ?? '').replace(/&nbsp;|&#160;/g, ' ').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
-const groupPattern = /\b[А-ЯЁA-Z]{2,8}[-–—]\d{2}[-–—]\d(?:[-–—]\d{1,2})?\b/gu;
+const groupPattern = /\b[А-ЯЁA-Z]{1,8}\d{0,2}[-–—]\d{1,2}[-–—]\d(?:[-–—]\d{1,2})?\b/gu;
 const isGroup = value => [...String(value ?? '').matchAll(groupPattern)].length > 0;
 const canonicalGroup = value => String(value).toUpperCase().replace(/[–—]/g, '-');
 
