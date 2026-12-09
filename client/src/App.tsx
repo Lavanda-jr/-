@@ -172,7 +172,7 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
 type Role = 'admin' | 'editor' | 'member';
 type Group = { id: number; name: string; role: Role };
 type ScheduleInstitute = { name: string; groups: string[]; source?: string; status?: 'pending' | 'ready' | 'error'; error?: string | null; synced_at?: string | null };
-type ScheduleState = { schedule_institute?: string | null; schedule_group?: string | null; schedule_synced_at?: string | null; lessons: { id: number; weekday: string; time_label: string; subject: string; teacher: string; room: string; week_type?: 'upper' | 'lower' | 'both'; lesson_type?: string }[] };
+type ScheduleState = { schedule_institute?: string | null; schedule_group?: string | null; schedule_synced_at?: string | null; lessons: { id: number; weekday: string; time_label: string; subject: string; teacher: string; room: string; week_type?: 'upper' | 'lower' | 'both'; lesson_type?: string; subgroup?: '1' | '2' | 'both' }[] };
 type Member = { user_id: string; first_name: string; username?: string; role: Role };
 const ROLE: Record<Role, string> = { admin: 'Админ', editor: 'Редактор', member: 'Участник' };
 const lbl = 'mb-2 mt-8 px-1 text-xs font-medium uppercase tracking-wider text-muted';
@@ -325,6 +325,7 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [schedule, setSchedule] = useState<ScheduleState | null>(null);
   const [weekOverride, setWeekOverride] = useState<'upper' | 'lower' | null>(null);
+  const [subgroupFilter, setSubgroupFilter] = useState<'all' | '1' | '2'>('all');
   useEffect(() => {
     const last = new Date(m.getFullYear(), m.getMonth() + 1, 0);
     const from = iso(m), to = iso(last);
@@ -339,14 +340,14 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
   const todayKey = iso(new Date());
   const selectedDate = new Date(sel + 'T12:00:00');
   useEffect(() => setWeekOverride(null), [sel]);
-  const isoWeek = (date: Date) => { const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())); const day = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - day); const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1)); return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7); };
-  const weekType = weekOverride ?? (isoWeek(selectedDate) % 2 ? 'upper' : 'lower');
+  const academicWeekNumber = (date: Date) => { const startYear = date.getMonth() >= 8 ? date.getFullYear() : date.getFullYear() - 1; const start = Date.UTC(startYear, 8, 1); const current = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()); return Math.floor((current - start) / 604800000) + 1; };
+  const weekType = weekOverride ?? (academicWeekNumber(selectedDate) % 2 ? 'upper' : 'lower');
     const weekdayIndex = (value: string) => {
     const v = value.toLowerCase().replace(/ё/g, 'е').replace(/\./g, '').trim();
     const names = [['вс','воскресенье'],['пн','понедельник'],['вт','вторник'],['ср','среда'],['чт','четверг'],['пт','пятница'],['сб','суббота']];
     return names.findIndex(parts => parts.some(part => v === part || v.startsWith(part)));
   };
-  const dayLessons = (schedule?.lessons ?? []).filter(lesson => weekdayIndex(lesson.weekday) === selectedDate.getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === weekType))
+  const dayLessons = (schedule?.lessons ?? []).filter(lesson => weekdayIndex(lesson.weekday) === selectedDate.getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === weekType) && (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter))
     .sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
   const dayItems = items.filter(h => h.due_date === sel);
   const dayEvents = events.filter(event => iso(new Date(event.scheduled_at)) === sel);
@@ -361,23 +362,31 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
-            {schedule?.lessons.some(lesson => weekdayIndex(lesson.weekday) === new Date(key(d) + 'T12:00:00').getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === (isoWeek(new Date(key(d) + 'T12:00:00')) % 2 ? 'upper' : 'lower'))) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/70' : 'bg-sky-500'}`} />}
+            {schedule?.lessons.some(lesson => weekdayIndex(lesson.weekday) === new Date(key(d) + 'T12:00:00').getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === (academicWeekNumber(new Date(key(d) + 'T12:00:00')) % 2 ? 'upper' : 'lower')) && (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/70' : 'bg-sky-500'}`} />}
           </span>
         </button>))}</div>
       <div className="mt-6">
         <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">{selectedDate.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><button onClick={() => onCreateHomework(sel)} className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-white">＋ ДЗ</button></div>
-        {schedule?.schedule_group && <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
-          <span className="px-2 text-xs font-medium text-muted">{weekType === 'upper' ? 'Верхняя неделя' : 'Нижняя неделя'}</span>
-          <div className="flex rounded-lg bg-bg p-1">
-            <button onClick={() => setWeekOverride(null)} className={`rounded-md px-2 py-1.5 text-xs ${weekOverride === null ? 'bg-accent text-white' : 'text-muted'}`}>Авто</button>
-            <button onClick={() => setWeekOverride('upper')} className={`rounded-md px-3 py-1.5 text-xs ${weekType === 'upper' ? 'bg-accent text-white' : 'text-muted'}`}>Верхняя</button>
-            <button onClick={() => setWeekOverride('lower')} className={`rounded-md px-3 py-1.5 text-xs ${weekType === 'lower' ? 'bg-accent text-white' : 'text-muted'}`}>Нижняя</button>
+        {schedule?.schedule_group && <div className="mb-3 space-y-2">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
+            <span className="px-2 text-xs font-medium text-muted">{weekType === 'upper' ? 'Верхняя неделя' : 'Нижняя неделя'}</span>
+            <div className="flex rounded-lg bg-bg p-1">
+              <button onClick={() => setWeekOverride(null)} className={`rounded-md px-2 py-1.5 text-xs ${weekOverride === null ? 'bg-accent text-white' : 'text-muted'}`}>Авто</button>
+              <button onClick={() => setWeekOverride('upper')} className={`rounded-md px-3 py-1.5 text-xs ${weekType === 'upper' ? 'bg-accent text-white' : 'text-muted'}`}>Верхняя</button>
+              <button onClick={() => setWeekOverride('lower')} className={`rounded-md px-3 py-1.5 text-xs ${weekType === 'lower' ? 'bg-accent text-white' : 'text-muted'}`}>Нижняя</button>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
+            <span className="px-2 text-xs font-medium text-muted">Подгруппа</span>
+            <div className="flex rounded-lg bg-bg p-1">
+              {([['all', 'Все'], ['1', '1'], ['2', '2']] as const).map(([value, label]) => <button key={value} onClick={() => setSubgroupFilter(value)} className={`rounded-md px-3 py-1.5 text-xs ${subgroupFilter === value ? 'bg-accent text-white' : 'text-muted'}`}>{label}</button>)}
+            </div>
           </div>
         </div>}
         {dayLessons.length > 0 && <section className="mb-4">
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
           <div className="space-y-2">{dayLessons.map((lesson, i) => <div key={lesson.id ?? i} className="rounded-xl border border-line bg-card px-3 py-3">
-            <div className="text-xs font-medium text-sky-600">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>{lesson.lesson_type && <div className="mt-1 text-xs font-medium text-accent">{lesson.lesson_type}</div>}
+            <div className="text-xs font-medium text-sky-600">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>{lesson.lesson_type && <div className="mt-1 text-xs font-medium text-accent">{lesson.lesson_type}</div>}{lesson.subgroup && lesson.subgroup !== 'both' && <div className="mt-1 text-xs text-muted">Подгруппа {lesson.subgroup}</div>}
             {(lesson.teacher || lesson.room) && <div className="mt-1 text-xs text-muted">{[lesson.teacher, lesson.room].filter(Boolean).join(' · ')}</div>}
           </div>)}</div>
         </section>}

@@ -64,31 +64,6 @@ export function extractGroupSubjects(book, group) {
   };
   for (const sheetName of book.SheetNames) {
     const rows = sheetRows(book, sheetName);
-    if (target === 'БЭК-26-6-7' && sheetName === '1 курс') {
-      const ws = book.Sheets[sheetName];
-      const range = XLSX.utils.decode_range(ws['!ref']);
-      const targetCols = [];
-      rows.forEach((row, ri) => row.forEach((cell, ci) => {
-        if (isGroup(cell) && [...String(cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target)) targetCols.push({ row: ri + 1, col: ci, code: String(cell) });
-      }));
-      const minCol = Math.max(range.s.c, Math.min(...targetCols.map(x => x.col)) - 4);
-      const maxCol = Math.min(range.e.c, Math.max(...targetCols.map(x => x.col)) + 8);
-      const debugRows = [];
-      for (let ri = range.s.r; ri <= range.e.r; ri++) {
-        const cells = [];
-        for (let ci = minCol; ci <= maxCol; ci++) {
-          const cell = ws[XLSX.utils.encode_cell({ r: ri, c: ci })];
-          if (cell && cell.v !== undefined && cell.v !== '') {
-            const fill = book.Styles?.CellXf?.[cell.s]?.fillId;
-            cells.push(`${XLSX.utils.encode_col(ci)}=${String(cell.v).replace(/\\s+/g, ' ')}[style:${cell.s ?? '-'},fill:${fill ?? '-'}]`);
-          }
-        }
-        if (cells.length) debugRows.push(`${ri + 1}: ${cells.join(' | ')}`);
-      }
-      console.log('[schedule-debug-sheets] ' + JSON.stringify(book.SheetNames));
-      console.log('[schedule-debug-columns] ' + JSON.stringify({ targetCols, range: ws['!ref'], minCol, maxCol }));
-      console.log('[schedule-debug]\\n' + debugRows.join('\\n'));
-    }
     // Prefer explicit column headers whenever the workbook provides them.
     const headerRow = rows.findIndex(row => row.some(cell => /^(предмет|дисциплина|наименование дисциплины)$/i.test(norm(cell))));
     if (headerRow >= 0) {
@@ -129,6 +104,23 @@ export function extractGroupSubjects(book, group) {
     }));
     const sheetIsGroup = isGroup(sheetName) && [...sheetName.matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target);
     groupColumns = [...new Set(groupColumns)];
+    // MISIS group headers are merged across two subgroup columns. The next row marks
+    // subgroup 1 and 2; include both subject columns, not only the left one.
+    if (groupRow >= 0) {
+      const header = rows[groupRow] ?? [];
+      const subgroupHeader = rows[groupRow + 1] ?? [];
+      const expanded = new Set(groupColumns);
+      for (const ci of groupColumns) {
+        let end = header.length;
+        for (let next = ci + 1; next < header.length; next++) {
+          if (isGroup(header[next])) { end = next; break; }
+        }
+        for (let col = ci; col < end; col++) {
+          if (/^[12]$/.test(norm(subgroupHeader[col]))) expanded.add(col);
+        }
+      }
+      groupColumns = [...expanded].sort((a, b) => a - b);
+    }
     if (!groupColumns.length && !sheetIsGroup) continue;
     if (sheetIsGroup && !groupColumns.length) {
       // Group-specific sheets often have no group header; inspect rows but avoid obvious metadata cells.
@@ -155,6 +147,14 @@ export function extractGroupSubjects(book, group) {
     }
     let carriedDay = '', carriedWeek = null;
     const columnWeeks = new Map(groupColumns.map(ci => [ci, detectWeek(rows.slice(0, groupRow + 1).map(row => row[ci]).join(' '))]));
+    // In MISIS workbooks, each numbered lesson is two adjacent rows:
+    // first row = upper week, second row = lower week; time is merged vertically.
+    const hasPairedWeekRows = rows.some((row, ri) => {
+      const next = rows[ri + 1];
+      return row.some(cell => TIME.test(norm(cell))) && next &&
+        !next.some(cell => TIME.test(norm(cell))) &&
+        groupColumns.some(ci => norm(next[ci]));
+    });
     for (let ri = groupRow + 1; ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
       const dayCell = norm(row.find(x => DAY.test(norm(x))) ?? '');
@@ -169,12 +169,19 @@ export function extractGroupSubjects(book, group) {
         const subject = addSubject(raw);
         if (subject.length < 3) continue;
         const day = carriedDay;
-        const time = norm(row.find(x => TIME.test(norm(x))) ?? '');
-        const week_type = detectWeek(row[ci]) || detectWeek(cellLines.join(' ')) || columnWeeks.get(ci) || carriedWeek || 'both';
+        const rowTime = norm(row.find(x => TIME.test(norm(x))) ?? '');
+        const previousRow = rows[ri - 1] ?? [];
+        const previousTime = norm(previousRow.find(x => TIME.test(norm(x))) ?? '');
+        const isLowerWeekRow = hasPairedWeekRows && !rowTime && Boolean(previousTime);
+        const time = rowTime || (isLowerWeekRow ? previousTime : '');
+        const week_type = detectWeek(row[ci]) || detectWeek(cellLines.join(' ')) || columnWeeks.get(ci) || carriedWeek ||
+          (hasPairedWeekRows ? rowTime ? 'upper' : isLowerWeekRow ? 'lower' : 'both' : 'both');
         const lesson_type = detectLessonType([row[ci], ...cellLines.slice(1)].join(' '));
-        const room = norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
+        const subgroupHeader = norm((rows[groupRow + 1] ?? [])[ci]);
+        const subgroup = /^[12]$/.test(subgroupHeader) ? subgroupHeader : 'both';
+        const room = norm(row[ci + 1] ?? '') || norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
         if (day || time) lessons.push({
-          day, time, subject, teacher: cellLines[1] ?? '', room, week_type, lesson_type,
+          day, time, subject, teacher: cellLines[1] ?? '', room, week_type, lesson_type, subgroup,
           source_sheet: sheetName, source_row: ri + 1
         });
       }
@@ -183,7 +190,9 @@ export function extractGroupSubjects(book, group) {
   const unique = new Map();
   for (const lesson of lessons) {
     const key = [lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room, lesson.week_type, lesson.lesson_type].join('|');
-    if (!unique.has(key)) unique.set(key, lesson);
+    const existing = unique.get(key);
+    if (!existing) unique.set(key, { ...lesson });
+    else if (existing.subgroup !== lesson.subgroup) existing.subgroup = 'both';
   }
   const allLessons = [...unique.values()];
   const deduplicated = allLessons.filter(lesson => {
@@ -198,7 +207,7 @@ export function extractGroupSubjects(book, group) {
 
 
 export function parseScheduleWorkbook(buffer, source = '') {
-  const book = XLSX.read(Buffer.from(buffer), { type: 'buffer', cellDates: false, cellStyles: true });
+  const book = XLSX.read(Buffer.from(buffer), { type: 'buffer', cellDates: false });
   const groups = extractGroups(book);
   return {
     source,
