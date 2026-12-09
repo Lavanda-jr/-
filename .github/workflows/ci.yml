@@ -27,3 +27,6 @@ jobs:
         run: npm --prefix server install
       - name: Check server syntax
         run: node --check server/index.js && node --check server/schedule.js && node --check scripts/sync-misis-schedule.mjs
+      - name: Validate bundled MISIS catalog
+        run: |
+          node --input-type=module -e "import { getScheduleCatalog } from './server/schedule.js'; const c = await getScheduleCatalog(); if (c.institutes.length !== 9 || c.institutes.some(i => i.status !== 'ready' || !i.groups.length)) process.exit(1); console.log(c.institutes.map(i => i.name + ': ' + i.groups.length).join('\\n'));"
