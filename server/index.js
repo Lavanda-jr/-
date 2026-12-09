@@ -183,12 +183,13 @@ app.post('/api/reminders', wrap(async (req, res) => {
   }
   let rows;
   if (req.role === 'admin') {
+    const broadcastId = crypto.randomUUID();
     ({ rows } = await pool.query(
       `INSERT INTO notifications (group_id, user_id, created_by, broadcast_id, type, title, body, scheduled_at)
-       SELECT $1, m.user_id, $2, b.id, 'custom_reminder', $3, $4, $5
-       FROM memberships m CROSS JOIN (SELECT gen_random_uuid() AS id) b WHERE m.group_id=$1
+       SELECT $1, m.user_id, $2, $3, 'custom_reminder', $4, $5, $6
+       FROM memberships m WHERE m.group_id=$1
        RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
-      [req.gid, req.user.id, data.title, data.body, scheduled]
+      [req.gid, req.user.id, broadcastId, data.title, data.body, scheduled]
     ));
   } else {
     ({ rows } = await pool.query(
@@ -205,12 +206,13 @@ app.post('/api/events', adminOnly, wrap(async (req, res) => {
     title: z.string().trim().min(1).max(120),
     body: z.string().trim().max(2000).default('')
   }).parse(req.body);
+  const broadcastId = crypto.randomUUID();
   const { rows } = await pool.query(
     `INSERT INTO notifications (group_id, user_id, created_by, broadcast_id, type, title, body)
-     SELECT $1, m.user_id, $2, b.id, 'group_event', $3, $4
-     FROM memberships m CROSS JOIN (SELECT gen_random_uuid() AS id) b WHERE m.group_id=$1
+     SELECT $1, m.user_id, $2, $3, 'group_event', $4, $5
+     FROM memberships m WHERE m.group_id=$1
      RETURNING id, type, title, body, created_at, read_at`,
-    [req.gid, req.user.id, data.title, data.body]
+    [req.gid, req.user.id, broadcastId, data.title, data.body]
   );
   res.status(201).json({ created: rows.length });
 }));
