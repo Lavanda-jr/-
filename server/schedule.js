@@ -158,7 +158,19 @@ export function extractGroupSubjects(book, group) {
       }
     }
   }
-  return { subjects: [...names].sort((a,b) => a.localeCompare(b, 'ru')), lessons };
+  const unique = new Map();
+  for (const lesson of lessons) {
+    const key = [lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room].join('|');
+    if (!unique.has(key)) unique.set(key, lesson);
+  }
+  const deduplicated = [...unique.values()].filter(lesson => {
+    if (lesson.time) return true;
+    return !unique.values().some(other =>
+      other !== lesson && other.day === lesson.day && other.subject === lesson.subject &&
+      other.teacher === lesson.teacher && Boolean(other.time)
+    );
+  });
+  return { subjects: [...names].sort((a,b) => a.localeCompare(b, 'ru')), lessons: deduplicated };
 }
 
 
