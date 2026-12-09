@@ -215,7 +215,7 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
     finally { setScheduleBusy(false); }
   };
   const selectedInstitute = catalog.find(x => x.name === institute);
-  const filteredGroups = (selectedInstitute?.groups ?? []).filter(x => x.toLowerCase().includes(groupSearch.trim().toLowerCase())).slice(0, 100);
+  const filteredGroups = (selectedInstitute?.groups ?? []).filter(x => x.toLowerCase().includes(groupSearch.trim().toLowerCase()));
   const load = useCallback(() => {
     if (!admin) return;
     api<{ code: string }>('/invite').then(r => setCode(r.code)).catch(() => {});
@@ -367,9 +367,7 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
   const shift = (n: number) => setM(new Date(m.getFullYear(), m.getMonth() + n, 1));
   const todayKey = iso(new Date());
   const selectedDate = new Date(sel + 'T12:00:00');
-  const weekdayNames = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
-  const selectedWeekday = weekdayNames[selectedDate.getDay()];
-  const weekdayIndex = (value: string) => {
+    const weekdayIndex = (value: string) => {
     const v = value.toLowerCase().replace(/ё/g, 'е').replace(/\./g, '').trim();
     const names = [['вс','воскресенье'],['пн','понедельник'],['вт','вторник'],['ср','среда'],['чт','четверг'],['пт','пятница'],['сб','суббота']];
     return names.findIndex(parts => parts.some(part => v === part || v.startsWith(part)));
@@ -609,7 +607,7 @@ export default function App() {
 
   const updateUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { if (g) api<{ items: NotificationItem[]; unread: number }>('/notifications').then(r => setUnread(r.unread)).catch(() => {}); }, [g, rev]);
-  const back = useCallback(() => { if (adding) setAdding(false); else if (homeworkDate) setHomeworkDate(null); else if (eventCreate) { setEventCreate(false); setEventDate(null); } else if (reminderEdit) setReminderEdit(null); else if (edit) setEdit(false); else setOpen(null); }, [adding, homeworkDate, reminderEdit, edit]);
+  const back = useCallback(() => { if (adding) setAdding(false); else if (homeworkDate) setHomeworkDate(null); else if (eventCreate) { setEventCreate(false); setEventDate(null); } else if (reminderEdit) setReminderEdit(null); else if (edit) setEdit(false); else setOpen(null); }, [adding, homeworkDate, eventCreate, reminderEdit, edit]);
   useEffect(() => {
     const bb = tg?.BackButton; if (!bb) return;
     open || edit || reminderEdit || eventCreate || homeworkDate || (adding && g) ? bb.show() : bb.hide(); bb.onClick(back); return () => bb.offClick(back);
