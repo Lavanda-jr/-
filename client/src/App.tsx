@@ -297,7 +297,7 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
             <select value={u.role} onChange={e => setRole(u.user_id, e.target.value)} className="rounded-lg border border-line bg-bg px-2 py-1 text-sm">
               {(Object.keys(ROLE) as Role[]).map(r => <option key={r} value={r}>{ROLE[r]}</option>)}</select>
             <button onClick={() => kick(u)} className="text-sm text-red-500">✕</button></div>}
-      </div>)}</div></>}
+      </div>)}</div></div></details></>}
   </div>;
 }
 
