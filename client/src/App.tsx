@@ -330,7 +330,7 @@ function ScheduleView({ schedule }: { schedule: ScheduleState | null }) {
         const match = day.keys.some(key => value === key || value.startsWith(key));
         if (match) used.add(item.id);
         return match;
-      }).sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
+      }).sort((a,b) => !a.time_label ? 1 : !b.time_label ? -1 : a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
       if (!lessons.length) return null;
       return <section key={day.name}>
         <h3 className="mb-2 px-1 text-xs font-medium uppercase tracking-wider text-muted">{day.name}</h3>
@@ -400,7 +400,7 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
         {dayLessons.length > 0 && <section className="mb-4">
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
           <div className="space-y-2">{dayLessons.map((lesson, i) => <div key={lesson.id ?? i} className="rounded-xl border border-line bg-card px-3 py-3">
-            <div className="text-xs font-medium text-sky-600">{lesson.time_label}</div><div className="mt-1 font-medium">{lesson.subject}</div>
+            <div className="text-xs font-medium text-sky-600">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>
             {(lesson.teacher || lesson.room) && <div className="mt-1 text-xs text-muted">{[lesson.teacher, lesson.room].filter(Boolean).join(' · ')}</div>}
           </div>)}</div>
         </section>}
