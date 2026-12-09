@@ -70,9 +70,15 @@ function All({ subjects, onOpen, onCreate, rev }: { subjects: Subject[]; onOpen:
 const field = 'w-full rounded-xl border border-line bg-card px-4 py-3 outline-none focus:border-accent';
 function Form({ subjects, initial, defaultDate, onDone }: { subjects: Subject[]; initial?: HW; defaultDate?: string; onDone: (h: HW) => void }) {
   const [sid, setSid] = useState<string>(initial ? String(initial.subject_id) : '');
+  const [availableSubjects, setAvailableSubjects] = useState<Subject[]>(subjects);
+  const [subjectSearch, setSubjectSearch] = useState('');
   const [newName, setNewName] = useState(''), [date, setDate] = useState(initial?.due_date ?? defaultDate ?? addDays(1));
   const [desc, setDesc] = useState(initial?.description ?? ''), [teacher, setTeacher] = useState(initial?.teacher ?? '');
   const [link, setLink] = useState(initial?.link ?? ''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+
+  useEffect(() => { setAvailableSubjects(subjects); }, [subjects]);
+  useEffect(() => { api<Subject[]>('/subjects').then(setAvailableSubjects).catch(() => {}); }, []);
+  const filteredSubjects = availableSubjects.filter(s => s.name.toLowerCase().includes(subjectSearch.trim().toLowerCase()));
 
   const submit = async () => {
     if (busy) return;
@@ -96,9 +102,17 @@ function Form({ subjects, initial, defaultDate, onDone }: { subjects: Subject[];
 
   return <div className="fade space-y-3">
     <h1 className="mb-4 text-3xl font-semibold tracking-tight">{initial ? 'Редактирование' : 'Новое задание'}</h1>
-    <select value={sid} onChange={e => setSid(e.target.value)} className={field}>
-      <option value="">Предмет</option>{subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}<option value="__new">＋ Новый предмет…</option></select>
-    {sid === '__new' && <input autoFocus value={newName} onChange={e => setNewName(e.target.value)} placeholder="Название предмета" maxLength={80} className={field} />}
+    <section className="space-y-2">
+      <label className="block text-sm font-medium">Предмет</label>
+      <input value={subjectSearch} onChange={e => setSubjectSearch(e.target.value)} placeholder="Найти предмет…" className={field} />
+      <div className="max-h-44 space-y-1 overflow-y-auto rounded-xl border border-line bg-card p-1">
+        {filteredSubjects.map(s => <button type="button" key={s.id} onClick={() => { setSid(String(s.id)); setNewName(''); }} className={`block w-full rounded-lg px-3 py-2.5 text-left text-sm ${sid === String(s.id) ? 'bg-accent text-white' : 'active:bg-line/60'}`}>{s.name}</button>)}
+        {!filteredSubjects.length && <p className="px-3 py-2 text-sm text-muted">{availableSubjects.length ? 'Предмет не найден' : 'Предметы группы ещё не загружены'}</p>}
+      </div>
+      <button type="button" onClick={() => { setSid('__new'); setNewName(subjectSearch.trim()); }} className={`w-full rounded-xl border px-3 py-2.5 text-left text-sm ${sid === '__new' ? 'border-accent bg-accent/10 text-accent' : 'border-line text-accent'}`}>＋ Новый предмет</button>
+      {sid && sid !== '__new' && <p className="text-xs text-accent">Выбрано: {availableSubjects.find(s => String(s.id) === sid)?.name || 'предмет'}</p>}
+      {sid === '__new' && <input autoFocus value={newName} onChange={e => setNewName(e.target.value)} placeholder="Название нового предмета" maxLength={80} className={field} />}
+    </section>
     <input type="date" value={date} onChange={e => setDate(e.target.value)} className={field} />
     <div className="relative"><textarea value={desc} onChange={e => setDesc(e.target.value)} rows={6} maxLength={4000} placeholder="Что задали?" className={field + ' resize-none'} />
       <button type="button" onClick={paste} className="absolute bottom-3 right-3 text-sm text-accent">Вставить</button></div>
@@ -158,7 +172,7 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
 type Role = 'admin' | 'editor' | 'member';
 type Group = { id: number; name: string; role: Role };
 type ScheduleInstitute = { name: string; groups: string[]; source?: string; status?: 'pending' | 'ready' | 'error'; error?: string | null; synced_at?: string | null };
-type ScheduleState = { schedule_institute?: string | null; schedule_group?: string | null; schedule_synced_at?: string | null; lessons: { id: number; weekday: string; time_label: string; subject: string; teacher: string; room: string }[] };
+type ScheduleState = { schedule_institute?: string | null; schedule_group?: string | null; schedule_synced_at?: string | null; lessons: { id: number; weekday: string; time_label: string; subject: string; teacher: string; room: string; week_type?: 'upper' | 'lower' | 'both'; lesson_type?: string }[] };
 type Member = { user_id: string; first_name: string; username?: string; role: Role };
 const ROLE: Record<Role, string> = { admin: 'Админ', editor: 'Редактор', member: 'Участник' };
 const lbl = 'mb-2 mt-8 px-1 text-xs font-medium uppercase tracking-wider text-muted';
@@ -249,16 +263,11 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
         <button onClick={onAdd} className="w-full px-4 py-3 text-left text-accent">＋ Создать группу или войти по коду</button>
       </div>
     </details>
-    <h3 className={lbl}>Учебное расписание</h3>
+    <h3 className={lbl}>Расписание группы</h3>
     <div className="rounded-2xl border border-line bg-card p-4">
       {schedule?.schedule_group
-        ? <>
-          <div className="mb-3"><div className="font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute}</div></div>
-          {schedule.lessons.length
-            ? <div className="divide-y divide-line">{schedule.lessons.map(lesson => <div key={lesson.id} className="py-2"><div className="text-sm font-medium">{lesson.subject}</div><div className="mt-0.5 text-xs text-muted">{[lesson.weekday, lesson.time_label, lesson.teacher, lesson.room].filter(Boolean).join(' · ')}</div></div>)}</div>
-            : <p className="text-sm text-muted">Группа привязана. В таблице не удалось выделить отдельные пары, но предметы из файла добавлены в список предметов заданий.</p>}
-        </>
-        : <p className="text-sm text-muted">Администратор группы ещё не привязал расписание МИСИС.</p>}
+        ? <><div className="font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute} · {schedule.lessons.length} пар в расписании</div><p className="mt-2 text-xs text-muted">Пары на конкретную дату смотри в календаре — с учётом верхней и нижней недели.</p></>
+        : <p className="text-sm text-muted">Администратор группы ещё не подключил расписание МИСИС.</p>}
     </div>
     {admin && <>
       <details className="mt-5 rounded-2xl border border-line bg-card">
@@ -308,52 +317,14 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
   </div>;
 }
 
-function ScheduleView({ schedule }: { schedule: ScheduleState | null }) {
-  const days = [
-    { name: 'Понедельник', keys: ['пн', 'понедельник'] },
-    { name: 'Вторник', keys: ['вт', 'вторник'] },
-    { name: 'Среда', keys: ['ср', 'среда'] },
-    { name: 'Четверг', keys: ['чт', 'четверг'] },
-    { name: 'Пятница', keys: ['пт', 'пятница'] },
-    { name: 'Суббота', keys: ['сб', 'суббота'] },
-    { name: 'Воскресенье', keys: ['вс', 'воскресенье'] },
-  ];
-  if (!schedule?.schedule_group) return <div className="py-16 text-center text-muted"><div className="mb-2 text-base font-medium text-text">Расписание ещё не подключено</div>Администратор группы может выбрать институт и учебную группу в профиле.</div>;
-  if (!schedule.lessons.length) return <div className="py-12 text-center text-muted"><div className="mb-2 font-medium text-text">{schedule.schedule_group}</div>Группа подключена, предметы импортированы, но пары из Excel пока не удалось разложить по дням и времени.</div>;
-  const normalize = (value: string) => value.toLowerCase().replace(/\./g, '').trim();
-  const used = new Set<number>();
-  return <div className="fade space-y-5">
-    <div><h2 className="text-xl font-semibold">{schedule.schedule_group}</h2><p className="mt-1 text-xs text-muted">{schedule.schedule_institute}{schedule.schedule_synced_at ? ' · обновлено ' + new Date(schedule.schedule_synced_at).toLocaleDateString('ru-RU') : ''}</p></div>
-    {days.map(day => {
-      const lessons = schedule.lessons.filter(item => {
-        const value = normalize(item.weekday);
-        const match = day.keys.some(key => value === key || value.startsWith(key));
-        if (match) used.add(item.id);
-        return match;
-      }).sort((a,b) => !a.time_label ? 1 : !b.time_label ? -1 : a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
-      if (!lessons.length) return null;
-      return <section key={day.name}>
-        <h3 className="mb-2 px-1 text-xs font-medium uppercase tracking-wider text-muted">{day.name}</h3>
-        <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
-          {lessons.map(item => <div key={item.id} className="flex gap-3 px-4 py-3">
-            <div className="w-24 shrink-0 pt-0.5 text-sm font-medium text-accent">{item.time_label || 'Время не указано'}</div>
-            <div className="min-w-0 flex-1"><div className="text-sm font-medium">{item.subject}</div>{(item.teacher || item.room) && <div className="mt-1 text-xs text-muted">{[item.teacher, item.room].filter(Boolean).join(' · ')}</div>}</div>
-          </div>)}
-        </div>
-      </section>;
-    })}
-    {schedule.lessons.some(item => !used.has(item.id)) && <section><h3 className="mb-2 px-1 text-xs font-medium uppercase tracking-wider text-muted">Без дня недели</h3><div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">{schedule.lessons.filter(item => !used.has(item.id)).map(item => <div key={item.id} className="px-4 py-3"><div className="text-sm font-medium">{item.subject}</div><div className="mt-1 text-xs text-muted">{[item.weekday, item.time_label, item.teacher, item.room].filter(Boolean).join(' · ')}</div></div>)}</div></section>}
-  </div>;
-}
-
 type CalendarEvent = { id: string; title: string; body: string; scheduled_at: string; created_at: string; read_at: string | null };
 
 function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen: (h: HW) => void; onCreateHomework: (date: string) => void; onCreateEvent: (date: string) => void; isAdmin: boolean; rev: number }) {
   const [m, setM] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [sel, setSel] = useState(iso(new Date())), [items, setItems] = useState<HW[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [view, setView] = useState<'deadlines' | 'schedule'>('deadlines');
   const [schedule, setSchedule] = useState<ScheduleState | null>(null);
+  const [weekOverride, setWeekOverride] = useState<'upper' | 'lower' | null>(null);
   useEffect(() => {
     const last = new Date(m.getFullYear(), m.getMonth() + 1, 0);
     const from = iso(m), to = iso(last);
@@ -367,21 +338,19 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
   const shift = (n: number) => setM(new Date(m.getFullYear(), m.getMonth() + n, 1));
   const todayKey = iso(new Date());
   const selectedDate = new Date(sel + 'T12:00:00');
+  useEffect(() => setWeekOverride(null), [sel]);
+  const isoWeek = (date: Date) => { const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())); const day = d.getUTCDay() || 7; d.setUTCDate(d.getUTCDate() + 4 - day); const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1)); return Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7); };
+  const weekType = weekOverride ?? (isoWeek(selectedDate) % 2 ? 'upper' : 'lower');
     const weekdayIndex = (value: string) => {
     const v = value.toLowerCase().replace(/ё/g, 'е').replace(/\./g, '').trim();
     const names = [['вс','воскресенье'],['пн','понедельник'],['вт','вторник'],['ср','среда'],['чт','четверг'],['пт','пятница'],['сб','суббота']];
     return names.findIndex(parts => parts.some(part => v === part || v.startsWith(part)));
   };
-  const dayLessons = (schedule?.lessons ?? []).filter(lesson => weekdayIndex(lesson.weekday) === selectedDate.getDay())
+  const dayLessons = (schedule?.lessons ?? []).filter(lesson => weekdayIndex(lesson.weekday) === selectedDate.getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === weekType))
     .sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
   const dayItems = items.filter(h => h.due_date === sel);
   const dayEvents = events.filter(event => iso(new Date(event.scheduled_at)) === sel);
   return <div className="fade">
-    <div className="mb-5 flex rounded-xl border border-line bg-card p-1">
-      <button onClick={() => setView('deadlines')} className={`flex-1 rounded-lg py-2 text-sm ${view === 'deadlines' ? 'bg-accent text-white' : 'text-muted'}`}>Календарь</button>
-      <button onClick={() => setView('schedule')} className={`flex-1 rounded-lg py-2 text-sm ${view === 'schedule' ? 'bg-accent text-white' : 'text-muted'}`}>Все пары</button>
-    </div>
-    {view === 'schedule' ? <ScheduleView schedule={schedule} /> : <>
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-3xl font-semibold tracking-tight first-letter:uppercase">{m.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</h1>
         <div className="flex text-2xl text-accent"><button onClick={() => shift(-1)} className="px-3">‹</button><button onClick={() => shift(1)} className="px-3">›</button></div>
@@ -392,15 +361,23 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
-            {schedule?.lessons.some(lesson => weekdayIndex(lesson.weekday) === new Date(key(d) + 'T12:00:00').getDay()) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/70' : 'bg-sky-500'}`} />}
+            {schedule?.lessons.some(lesson => weekdayIndex(lesson.weekday) === new Date(key(d) + 'T12:00:00').getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === (isoWeek(new Date(key(d) + 'T12:00:00')) % 2 ? 'upper' : 'lower'))) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/70' : 'bg-sky-500'}`} />}
           </span>
         </button>))}</div>
       <div className="mt-6">
         <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">{selectedDate.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><button onClick={() => onCreateHomework(sel)} className="rounded-xl bg-accent px-3 py-2 text-sm font-medium text-white">＋ ДЗ</button></div>
+        {schedule?.schedule_group && <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
+          <span className="px-2 text-xs font-medium text-muted">{weekType === 'upper' ? 'Верхняя неделя' : 'Нижняя неделя'}</span>
+          <div className="flex rounded-lg bg-bg p-1">
+            <button onClick={() => setWeekOverride(null)} className={`rounded-md px-2 py-1.5 text-xs ${weekOverride === null ? 'bg-accent text-white' : 'text-muted'}`}>Авто</button>
+            <button onClick={() => setWeekOverride('upper')} className={`rounded-md px-3 py-1.5 text-xs ${weekType === 'upper' ? 'bg-accent text-white' : 'text-muted'}`}>Верхняя</button>
+            <button onClick={() => setWeekOverride('lower')} className={`rounded-md px-3 py-1.5 text-xs ${weekType === 'lower' ? 'bg-accent text-white' : 'text-muted'}`}>Нижняя</button>
+          </div>
+        </div>}
         {dayLessons.length > 0 && <section className="mb-4">
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
           <div className="space-y-2">{dayLessons.map((lesson, i) => <div key={lesson.id ?? i} className="rounded-xl border border-line bg-card px-3 py-3">
-            <div className="text-xs font-medium text-sky-600">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>
+            <div className="text-xs font-medium text-sky-600">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>{lesson.lesson_type && <div className="mt-1 text-xs font-medium text-accent">{lesson.lesson_type}</div>}
             {(lesson.teacher || lesson.room) && <div className="mt-1 text-xs text-muted">{[lesson.teacher, lesson.room].filter(Boolean).join(' · ')}</div>}
           </div>)}</div>
         </section>}
@@ -412,7 +389,6 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
         {dayLessons.length === 0 && dayEvents.length === 0 && dayItems.length === 0 && <p className="py-10 text-center text-sm text-muted">На эту дату пока нет пар, событий и заданий.</p>}
         {isAdmin && <button onClick={() => onCreateEvent(sel)} className="mt-4 w-full rounded-xl border border-line bg-card py-3 text-sm font-medium">＋ Общее событие на эту дату</button>}
       </div>
-    </>}
   </div>;
 }
 

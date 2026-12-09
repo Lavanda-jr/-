@@ -103,10 +103,14 @@ CREATE TABLE IF NOT EXISTS schedule_lessons (
   subject TEXT NOT NULL,
   teacher TEXT NOT NULL DEFAULT '',
   room TEXT NOT NULL DEFAULT '',
+  week_type TEXT NOT NULL DEFAULT 'both',
+  lesson_type TEXT NOT NULL DEFAULT '',
   source_sheet TEXT NOT NULL DEFAULT '',
   source_row INT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE schedule_lessons ADD COLUMN IF NOT EXISTS week_type TEXT NOT NULL DEFAULT 'both';
+ALTER TABLE schedule_lessons ADD COLUMN IF NOT EXISTS lesson_type TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS schedule_lessons_group ON schedule_lessons(group_id, weekday, time_label);
 
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS broadcast_id UUID;

@@ -40,6 +40,19 @@ export function extractGroups(book) {
 
 const DAY = /^(пн\.?|понедельник|вт\.?|вторник|ср\.?|среда|чт\.?|четверг|пт\.?|пятница|сб\.?|суббота|вс\.?|воскресенье)$/i;
 const TIME = /(?:\d{1,2}[:.]\d{2})\s*[-–—]\s*(?:\d{1,2}[:.]\d{2})/;
+const detectWeek = value => {
+  const text = norm(value).toLowerCase().replace(/ё/g, 'е');
+  const upper = /верхн|числител|нечетн|odd|1\s*[-яй]?\s*недел/.test(text);
+  const lower = /нижн|знаменател|четн|even|2\s*[-яй]?\s*недел/.test(text);
+  return upper === lower ? null : upper ? 'upper' : 'lower';
+};
+const detectLessonType = value => {
+  const text = norm(value).toLowerCase().replace(/ё/g, 'е');
+  if (/лекц/.test(text)) return 'Лекция';
+  if (/практ|семинар/.test(text)) return 'Практика';
+  if (/лаборатор|лаб\./.test(text)) return 'Лабораторная';
+  return '';
+};
 export function extractGroupSubjects(book, group) {
   const target = canonicalGroup(group);
   const names = new Set();
@@ -59,19 +72,24 @@ export function extractGroupSubjects(book, group) {
       const dayCol = header.findIndex(x => /^(день|день недели)$/i.test(x));
       const timeCol = header.findIndex(x => /^(время|время занятий|пара)$/i.test(x));
       const teacherCol = header.findIndex(x => /^(преподаватель|фио преподавателя)$/i.test(x));
+      const weekCol = header.findIndex(x => /^(неделя|тип недели)$/i.test(x));
+      const lessonTypeCol = header.findIndex(x => /^(тип занятия|вид занятия)$/i.test(x));
       const roomCol = header.findIndex(x => /^(аудитория|ауд\.?|кабинет|корпус)$/i.test(x));
-      let carriedDay = '';
+      let carriedDay = '', carriedWeek = null;
       for (let ri = headerRow + 1; ri < rows.length; ri++) {
         const row = rows[ri] ?? [];
         const dayCell = dayCol >= 0 ? norm(row[dayCol]) : norm(row.find(x => DAY.test(norm(x))) ?? '');
         if (DAY.test(dayCell)) carriedDay = dayCell;
-        const subject = addSubject(row[subjectCol]);
+        if (detectWeek(row.join(' '))) carriedWeek = detectWeek(row.join(' '));
+        const weekCell = weekCol >= 0 ? row[weekCol] : '';
+        const subjectRaw = norm(row[subjectCol]);
+        const subject = addSubject(subjectRaw);
         if (subject.length < 3) continue;
         const day = carriedDay;
         const time = timeCol >= 0 ? norm(row[timeCol]) : norm(row.find(x => TIME.test(norm(x))) ?? '');
         const teacher = teacherCol >= 0 ? norm(row[teacherCol]) : '';
         const room = roomCol >= 0 ? norm(row[roomCol]) : norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
-        if (day || time) lessons.push({ day, time, subject, teacher, room, source_sheet: sheetName, source_row: ri + 1 });
+        if (day || time) lessons.push({ day, time, subject, teacher, room, week_type: detectWeek(weekCell) || carriedWeek || 'both', lesson_type: detectLessonType(lessonTypeCol >= 0 ? row[lessonTypeCol] : subjectRaw), source_sheet: sheetName, source_row: ri + 1 });
       }
       continue;
     }
@@ -89,11 +107,12 @@ export function extractGroupSubjects(book, group) {
     if (!groupColumns.length && !sheetIsGroup) continue;
     if (sheetIsGroup && !groupColumns.length) {
       // Group-specific sheets often have no group header; inspect rows but avoid obvious metadata cells.
-      let carriedDay = '';
+      let carriedDay = '', carriedWeek = null;
       for (let ri = 0; ri < rows.length; ri++) {
         const row = rows[ri] ?? [];
         const dayCell = norm(row.find(x => DAY.test(norm(x))) ?? '');
         if (DAY.test(dayCell)) carriedDay = dayCell;
+        if (detectWeek(row.join(' '))) carriedWeek = detectWeek(row.join(' '));
         const day = carriedDay;
         const time = norm(row.find(x => TIME.test(norm(x))) ?? '');
         const room = norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
@@ -105,15 +124,17 @@ export function extractGroupSubjects(book, group) {
         const subject = candidates[0]?.value;
         if (!subject) continue;
         const clean = addSubject(subject);
-        if (clean && (day || time)) lessons.push({ day, time, subject: clean, teacher: '', room, source_sheet: sheetName, source_row: ri + 1 });
+        if (clean && (day || time)) lessons.push({ day, time, subject: clean, teacher: '', room, week_type: detectWeek(row.join(' ')) || carriedWeek || 'both', lesson_type: detectLessonType(row.join(' ')), source_sheet: sheetName, source_row: ri + 1 });
       }
       continue;
     }
-    let carriedDay = '';
+    let carriedDay = '', carriedWeek = null;
+    const columnWeeks = new Map(groupColumns.map(ci => [ci, detectWeek(rows.slice(0, groupRow + 1).map(row => row[ci]).join(' '))]));
     for (let ri = groupRow + 1; ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
       const dayCell = norm(row.find(x => DAY.test(norm(x))) ?? '');
       if (DAY.test(dayCell)) carriedDay = dayCell;
+      if (detectWeek(row.join(' '))) carriedWeek = detectWeek(row.join(' '));
       for (const ci of groupColumns) {
         const cellLines = String(row[ci] ?? '').split(/\r?\n/).map(norm).filter(Boolean);
         const raw = cellLines[0] ?? norm(row[ci]);
@@ -124,9 +145,11 @@ export function extractGroupSubjects(book, group) {
         if (subject.length < 3) continue;
         const day = carriedDay;
         const time = norm(row.find(x => TIME.test(norm(x))) ?? '');
+        const week_type = detectWeek(row[ci]) || detectWeek(cellLines.join(' ')) || columnWeeks.get(ci) || carriedWeek || 'both';
+        const lesson_type = detectLessonType([row[ci], ...cellLines.slice(1)].join(' '));
         const room = norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
         if (day || time) lessons.push({
-          day, time, subject, teacher: cellLines[1] ?? '', room,
+          day, time, subject, teacher: cellLines[1] ?? '', room, week_type, lesson_type,
           source_sheet: sheetName, source_row: ri + 1
         });
       }
@@ -134,7 +157,7 @@ export function extractGroupSubjects(book, group) {
   }
   const unique = new Map();
   for (const lesson of lessons) {
-    const key = [lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room].join('|');
+    const key = [lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room, lesson.week_type, lesson.lesson_type].join('|');
     if (!unique.has(key)) unique.set(key, lesson);
   }
   const allLessons = [...unique.values()];

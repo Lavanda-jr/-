@@ -427,8 +427,8 @@ app.get('/api/schedule/current', wrap(async (req, res) => {
           await client.query('DELETE FROM schedule_lessons WHERE group_id=$1', [req.gid]);
           for (const lesson of parsed.lessons) {
             await client.query(
-              'INSERT INTO schedule_lessons (group_id, weekday, time_label, subject, teacher, room, source_sheet, source_row) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-              [req.gid, lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room, lesson.source_sheet, lesson.source_row]
+              'INSERT INTO schedule_lessons (group_id, weekday, time_label, subject, teacher, room, week_type, lesson_type, source_sheet, source_row) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+              [req.gid, lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room, lesson.week_type || 'both', lesson.lesson_type || '', lesson.source_sheet, lesson.source_row]
             );
           }
           await client.query('UPDATE groups SET schedule_source=$1,schedule_synced_at=$2 WHERE id=$3', [parsed.source, parsed.catalog_generated_at, req.gid]);
@@ -444,7 +444,7 @@ app.get('/api/schedule/current', wrap(async (req, res) => {
     }
   }
   const { rows: lessons } = await pool.query(
-    'SELECT id, weekday, time_label, subject, teacher, room FROM schedule_lessons WHERE group_id=$1 ORDER BY weekday, time_label, subject',
+    'SELECT id, weekday, time_label, subject, teacher, room, week_type, lesson_type FROM schedule_lessons WHERE group_id=$1 ORDER BY weekday, time_label, subject',
     [req.gid]
   );
   res.json({ ...group, lessons });
@@ -473,14 +473,14 @@ app.post('/api/schedule/import', adminOnly, wrap(async (req, res) => {
     await client.query('DELETE FROM schedule_lessons WHERE group_id=$1', [req.gid]);
     for (const lesson of parsed.lessons) {
       await client.query(
-        `INSERT INTO schedule_lessons (group_id, weekday, time_label, subject, teacher, room, source_sheet, source_row)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [req.gid, lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room, lesson.source_sheet, lesson.source_row]
+        `INSERT INTO schedule_lessons (group_id, weekday, time_label, subject, teacher, room, week_type, lesson_type, source_sheet, source_row)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [req.gid, lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room, lesson.week_type || 'both', lesson.lesson_type || '', lesson.source_sheet, lesson.source_row]
       );
     }
     await client.query(
-      'UPDATE groups SET schedule_institute=$1, schedule_group=$2, schedule_source=$3, schedule_synced_at=now() WHERE id=$4',
-      [parsed.institute, parsed.group, parsed.source, req.gid]
+      'UPDATE groups SET schedule_institute=$1, schedule_group=$2, schedule_source=$3, schedule_synced_at=$4 WHERE id=$5',
+      [parsed.institute, parsed.group, parsed.source, parsed.catalog_generated_at || new Date().toISOString(), req.gid]
     );
     await client.query('COMMIT');
   } catch (error) {
