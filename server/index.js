@@ -189,7 +189,7 @@ app.post('/api/reminders', wrap(async (req, res) => {
   res.status(201).json(rows[0]);
 }));
 app.patch('/api/notifications/read-all', wrap(async (req, res) => {
-  await pool.query('UPDATE notifications SET read_at=now() WHERE user_id=$1 AND (group_id=$2 OR type='custom_reminder') AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())', [req.user.id, req.gid]);
+  await pool.query(`UPDATE notifications SET read_at=now() WHERE user_id=$1 AND (group_id=$2 OR type='custom_reminder') AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())`, [req.user.id, req.gid]);
   res.json({ ok: true });
 }));
 app.put('/api/reminders/:id', wrap(async (req, res) => {
@@ -224,7 +224,7 @@ app.delete('/api/reminders/:id', wrap(async (req, res) => {
 app.patch('/api/notifications/:id/read', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное уведомление' });
-  const result = await pool.query('UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2 AND (group_id=$3 OR type='custom_reminder') AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())', [id, req.user.id, req.gid]);
+  const result = await pool.query(`UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2 AND (group_id=$3 OR type='custom_reminder') AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())`, [id, req.user.id, req.gid]);
   res.json({ ok: true, changed: result.rowCount > 0 });
 }));
 async function notifyGroup({ groupId, actorId, homeworkId, type, title, body }) {
