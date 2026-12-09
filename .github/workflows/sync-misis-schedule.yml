@@ -13,6 +13,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: misis-schedule-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   download-and-parse:
     runs-on: ubuntu-latest
