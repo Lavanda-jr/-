@@ -178,12 +178,12 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
   };
   const admin = g.role === 'admin';
   useEffect(() => {
-    if (!admin) return;
+    api<ScheduleState>('/schedule/current').then(setSchedule).catch(() => {});
+    if (!admin) { setCatalog([]); return; }
     api<{ institutes: ScheduleInstitute[] }>('/schedule/catalog').then(r => {
       setCatalog(r.institutes);
       setInstitute(current => current || r.institutes.find(x => x.name === 'Институт экономики и управления')?.name || r.institutes[0]?.name || '');
     }).catch(e => setScheduleError(e.message));
-    api<ScheduleState>('/schedule/current').then(setSchedule).catch(() => {});
   }, [admin, g.id]);
   const importSchedule = async (groupCode: string) => {
     setScheduleBusy(true); setScheduleError(''); setScheduleMessage('');
@@ -226,6 +226,17 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
         <span className={x.id === g.id ? 'font-medium' : ''}>{x.name}</span>
         <span className={`text-xs ${x.id === g.id ? 'text-accent' : 'text-muted'}`}>{x.id === g.id ? '● ' : ''}{ROLE[x.role]}</span></button>)}
       <button onClick={onAdd} className="w-full px-4 py-3 text-left text-accent">＋ Создать группу или войти по коду</button></div>
+    <h3 className={lbl}>Учебное расписание</h3>
+    <div className="rounded-2xl border border-line bg-card p-4">
+      {schedule?.schedule_group
+        ? <>
+          <div className="mb-3"><div className="font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute}</div></div>
+          {schedule.lessons.length
+            ? <div className="divide-y divide-line">{schedule.lessons.map(lesson => <div key={lesson.id} className="py-2"><div className="text-sm font-medium">{lesson.subject}</div><div className="mt-0.5 text-xs text-muted">{[lesson.weekday, lesson.time_label, lesson.teacher, lesson.room].filter(Boolean).join(' · ')}</div></div>)}</div>
+            : <p className="text-sm text-muted">Группа привязана. В таблице не удалось выделить отдельные пары, но предметы из файла добавлены в список предметов заданий.</p>}
+        </>
+        : <p className="text-sm text-muted">Администратор группы ещё не привязал расписание МИСИС.</p>}
+    </div>
     {admin && <>
       <h3 className={lbl}>Название группы</h3>
       <div className="rounded-2xl border border-line bg-card p-4">
