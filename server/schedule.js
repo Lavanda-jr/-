@@ -42,7 +42,7 @@ const DAY = /^(пн\.?|понедельник|вт\.?|вторник|ср\.?|с�
 const TIME = /(?:с\s*)?\d{1,2}[:.]\d{2}\s*(?:[-–—]|до)\s*\d{1,2}[:.]\d{2}/i;
 const extractTime = value => {
   const match = norm(value).match(/(?:с\s*)?(\d{1,2}[:.]\d{2})\s*(?:[-–—]|до)\s*(\d{1,2}[:.]\d{2})/i);
-  return match ? \`\${match[1].replace('.', ':')} - \${match[2].replace('.', ':')}\` : '';
+  return match ? match[1].replace('.', ':') + ' - ' + match[2].replace('.', ':') : '';
 };
 const detectWeek = value => {
   const text = norm(value).toLowerCase().replace(/ё/g, 'е');
