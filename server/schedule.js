@@ -191,10 +191,10 @@ export async function refreshScheduleCatalog(pool) {
       try { links = await officialLinks(); }
       catch (error) {
         await client.query(
-          "INSERT INTO schedule_catalog_institutes (institute_name,status,error,updated_at) VALUES " +
-          INSTITUTES.map((_, i) => '(' + ' +
-          " ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
-          INSTITUTES.flatMap(name => [name, error?.message || 'Официальная страница расписания недоступна'])
+          "INSERT INTO schedule_catalog_institutes (institute_name,status,error,updated_at) " +
+          "SELECT name,'error',$2,now() FROM unnest($1::text[]) AS name " +
+          "ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
+          [INSTITUTES, error?.message || 'Официальная страница расписания недоступна']
         );
         return { refreshed: false, error: error?.message || 'Официальная страница расписания недоступна' };
       }
