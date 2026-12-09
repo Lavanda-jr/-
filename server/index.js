@@ -160,8 +160,8 @@ app.use('/api', inGroup);
 
 app.get('/api/notifications', wrap(async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT id, homework_id, type, title, body, created_at, scheduled_at, read_at
-     FROM notifications WHERE (group_id=$2 AND user_id=$1) OR (type='custom_reminder' AND user_id=$1)
+    `SELECT id, homework_id, type, title, body, created_at, scheduled_at, read_at, created_by, broadcast_id
+     FROM notifications WHERE (group_id=$2 AND user_id=$1) OR (type='custom_reminder' AND user_id=$1 AND created_by=user_id)
      ORDER BY CASE WHEN type='custom_reminder' AND scheduled_at > now() THEN 0 ELSE 1 END,
               COALESCE(scheduled_at, created_at) DESC LIMIT 200`,
     [req.user.id, req.gid]
@@ -184,8 +184,8 @@ app.post('/api/reminders', wrap(async (req, res) => {
   let rows;
   if (req.role === 'admin') {
     ({ rows } = await pool.query(
-      `INSERT INTO notifications (group_id, user_id, created_by, type, title, body, scheduled_at)
-       SELECT $1, m.user_id, $2, 'custom_reminder', $3, $4, $5
+      `INSERT INTO notifications (group_id, user_id, created_by, broadcast_id, type, title, body, scheduled_at)
+       SELECT $1, m.user_id, $2, gen_random_uuid(), 'custom_reminder', $3, $4, $5
        FROM memberships m WHERE m.group_id=$1
        RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
       [req.gid, req.user.id, data.title, data.body, scheduled]
@@ -206,8 +206,8 @@ app.post('/api/events', adminOnly, wrap(async (req, res) => {
     body: z.string().trim().max(2000).default('')
   }).parse(req.body);
   const { rows } = await pool.query(
-    `INSERT INTO notifications (group_id, user_id, created_by, type, title, body)
-     SELECT $1, m.user_id, $2, 'group_event', $3, $4
+    `INSERT INTO notifications (group_id, user_id, created_by, broadcast_id, type, title, body)
+     SELECT $1, m.user_id, $2, gen_random_uuid(), 'group_event', $3, $4
      FROM memberships m WHERE m.group_id=$1
      RETURNING id, type, title, body, created_at, read_at`,
     [req.gid, req.user.id, data.title, data.body]
@@ -231,7 +231,7 @@ app.put('/api/reminders/:id', wrap(async (req, res) => {
   if (!Number.isFinite(scheduled.getTime())) return res.status(400).json({ error: 'Некорректное время' });
   const { rows } = await pool.query(
     `UPDATE notifications SET title=$1, body=$2, scheduled_at=$3, read_at=CASE WHEN $3 > now() THEN NULL ELSE read_at END
-     WHERE id=$4 AND type='custom_reminder' AND (user_id=$5 OR created_by=$5)
+     WHERE type='custom_reminder' AND (id=$4 AND user_id=$5 OR broadcast_id=(SELECT broadcast_id FROM notifications WHERE id=$4 AND created_by=$5 AND broadcast_id IS NOT NULL))
      RETURNING id, type, title, body, scheduled_at, created_at, read_at`,
     [data.title, data.body, scheduled, id, req.user.id]
   );
