@@ -769,7 +769,7 @@ async function botResolveGroup(userId, requestedId, chatId) {
     return group;
   }
   if (rows.length > 1) {
-    await telegramReply(chatId, 'У тебя несколько групп. Добавь номер группы к команде, например: /today ' + rows[0].id + '.\nСписок групп — /groups.');
+    await telegramReply(chatId, 'У тебя несколько групп. Добавь номер группы к команде, например: /today ' + rows[0].id + '.\nПроверь номер группы в приложении.');
     return null;
   }
   return rows[0];
@@ -810,7 +810,7 @@ async function botHandleCommand(message) {
     if (command === 'start') {
       await telegramCall('sendMessage', {
         chat_id: chatId,
-        text: 'Привет! Я бот Дневника ДЗ — твой помощник по учёбе.\n\nЗдесь можно быстро посмотреть расписание на сегодня и завтра, узнать план на неделю и не забыть про домашние задания.\n\nЧтобы начать, открой дневник кнопкой ниже. Войди в приложение и выбери свою учебную группу. А команды бота всегда можно посмотреть через /help.',
+        text: 'Привет! Я бот Дневника ДЗ — твой помощник по учёбе.\n\nЗдесь можно быстро посмотреть расписание на сегодня и завтра, посмотреть домашние задания.\n\nЧтобы начать, открой дневник кнопкой ниже. Войди в приложение и выбери свою учебную группу. А команды бота всегда можно посмотреть через /help.',
         reply_markup: {
           inline_keyboard: [[{
             text: 'Использовать дневник',
@@ -822,20 +822,10 @@ async function botHandleCommand(message) {
       return;
     }
     if (command === 'help') {
-      await telegramReply(chatId, 'Команды дневника\n\n/today — расписание на сегодня\n/tomorrow — расписание на завтра\n/week — расписание на неделю\n/homework — задания на ближайшие 7 дней\n/groups — список твоих групп\n\nЕсли групп несколько, укажи номер после команды: /today 12.\nЧтобы получать личные сообщения от бота, сначала нажми Start в этом чате.');
+      await telegramReply(chatId, 'Команды дневника\n\n/today — расписание на сегодня\n/tomorrow — расписание на завтра\n/homework — задания на ближайшие 7 дней\n\nЕсли групп несколько, укажи номер после команды: /today 12.\nЧтобы получать личные сообщения от бота, сначала нажми Start в этом чате.');
       return;
     }
-    if (command === 'groups') {
-      const { rows } = await pool.query(
-        'SELECT g.id, g.name, g.schedule_group FROM memberships m JOIN groups g ON g.id=m.group_id WHERE m.user_id=$1 ORDER BY g.name, g.id',
-        [userId]
-      );
-      await telegramReply(chatId, rows.length
-        ? 'Твои группы:\n' + rows.map(g => '• ' + g.name + ' — номер ' + g.id + (g.schedule_group ? ' · расписание подключено' : ' · расписание не подключено')).join('\n') + '\n\nПример: /today ' + rows[0].id
-        : 'Ты ещё не состоишь ни в одной группе. Открой приложение и вступи по приглашению.');
-      return;
-    }
-    if (!['today', 'tomorrow', 'week', 'homework', 'next'].includes(command)) {
+    if (!['today', 'tomorrow', 'homework'].includes(command)) {
       await telegramReply(chatId, 'Не знаю такую команду. Посмотри доступные: /help');
       return;
     }
@@ -862,7 +852,7 @@ async function botHandleCommand(message) {
       await telegramReply(chatId, 'Для группы «' + group.name + '» ещё не подключено расписание. Его может импортировать администратор в приложении.');
       return;
     }
-    if (command === 'today' || command === 'tomorrow' || command === 'next') {
+    if (command === 'today' || command === 'tomorrow') {
       const offset = command === 'today' ? 0 : 1;
       const target = botDateAtOffset(offset);
       const lessons = await botLessonsForDate(group.id, target.date);
@@ -876,17 +866,6 @@ async function botHandleCommand(message) {
       );
       return;
     }
-    const mondayOffset = -((botDateAtOffset(0).weekday + 6) % 7);
-    const days = Array.from({ length: 6 }, (_, index) => botDateAtOffset(mondayOffset + index));
-    const sections = [];
-    for (const day of days) {
-      const lessons = await botLessonsForDate(group.id, day.date);
-      sections.push('<b>' + BOT_DAYS[day.weekday] + ', ' + botDateLabel(day.date) + '</b>\n' + botFormatLessons(lessons));
-    }
-    await telegramReply(chatId,
-      '<b>Расписание на неделю</b>\nГруппа: ' + botHtml(group.name) + '\n\n' + sections.join('\n\n━━━━━━━━━━━━━━━━\n\n'),
-      'HTML'
-    );
   } catch (error) {
     console.error('[telegram commands] Failed:', error?.message || error);
     await telegramReply(chatId, 'Не получилось получить данные. Попробуй ещё раз чуть позже.').catch(() => {});
@@ -902,9 +881,7 @@ async function startTelegramCommands() {
     await telegramCall('setMyCommands', { commands: [
       { command: 'today', description: 'Расписание на сегодня' },
       { command: 'tomorrow', description: 'Расписание на завтра' },
-      { command: 'week', description: 'Расписание на неделю' },
       { command: 'homework', description: 'Задания на 7 дней' },
-      { command: 'groups', description: 'Мои учебные группы' },
       { command: 'help', description: 'Все команды бота' }
     ] });
     let offset = 0;
