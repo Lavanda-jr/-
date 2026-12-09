@@ -222,5 +222,5 @@ export async function importGroupSchedule(_pool, institute, group) {
   const subjects = Array.isArray(found.subjects) ? found.subjects : [];
   const lessons = Array.isArray(found.lessons) ? found.lessons : [];
   if (!subjects.length || !lessons.length) throw new Error('В файле найдена группа, но расписание занятий не распознано. Старые данные не изменены.');
-  return { institute, group: found.code, source: item.source, subjects, lessons };
+  return { institute, group: found.code, source: item.source, catalog_generated_at: data.generated_at, subjects, lessons };
 }
