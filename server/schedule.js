@@ -64,6 +64,23 @@ export function extractGroupSubjects(book, group) {
   };
   for (const sheetName of book.SheetNames) {
     const rows = sheetRows(book, sheetName);
+    if (target === 'БЭК-26-6-7' && sheetName === '1 курс') {
+      const ws = book.Sheets[sheetName];
+      const range = XLSX.utils.decode_range(ws['!ref']);
+      const debugRows = [];
+      for (let ri = range.s.r; ri <= range.e.r; ri++) {
+        const cells = [];
+        for (let ci = range.s.c; ci <= Math.min(range.e.c, 24); ci++) {
+          const cell = ws[XLSX.utils.encode_cell({ r: ri, c: ci })];
+          if (cell && cell.v !== undefined && cell.v !== '') {
+            const fill = book.Styles?.CellXf?.[cell.s]?.fillId;
+            cells.push(`${XLSX.utils.encode_col(ci)}=${String(cell.v).replace(/\\s+/g, ' ')}[style:${cell.s ?? '-'},fill:${fill ?? '-'}]`);
+          }
+        }
+        if (cells.length) debugRows.push(`${ri + 1}: ${cells.join(' | ')}`);
+      }
+      console.log('[schedule-debug]\\n' + debugRows.join('\\n'));
+    }
     // Prefer explicit column headers whenever the workbook provides them.
     const headerRow = rows.findIndex(row => row.some(cell => /^(предмет|дисциплина|наименование дисциплины)$/i.test(norm(cell))));
     if (headerRow >= 0) {
@@ -173,7 +190,7 @@ export function extractGroupSubjects(book, group) {
 
 
 export function parseScheduleWorkbook(buffer, source = '') {
-  const book = XLSX.read(Buffer.from(buffer), { type: 'buffer', cellDates: false });
+  const book = XLSX.read(Buffer.from(buffer), { type: 'buffer', cellDates: false, cellStyles: true });
   const groups = extractGroups(book);
   return {
     source,
