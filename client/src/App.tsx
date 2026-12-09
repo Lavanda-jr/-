@@ -560,6 +560,19 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
       catch { setError('Это задание уже недоступно'); }
     }
   };
+  const hideEvent = async (id: string) => {
+    try { await api('/events/' + id + '/hide', { method: 'PATCH' }); setItems(prev => prev.filter(x => x.id !== id)); }
+    catch (e: any) { setError(e.message); }
+  };
+  const deleteEvent = (id: string) => {
+    const remove = async (ok: boolean) => {
+      if (!ok) return;
+      try { await api('/events/' + id, { method: 'DELETE' }); setItems(prev => prev.filter(x => x.id !== id)); }
+      catch (e: any) { setError(e.message); }
+    };
+    if (tg?.showConfirm) tg.showConfirm('Удалить событие у всех участников?', remove);
+    else remove(window.confirm('Удалить событие у всех участников?'));
+  };
   const visibleItems = items.filter(item => filter === 'reminders' ? item.type === 'custom_reminder' : item.type !== 'custom_reminder');
   const markAll = async () => {
     try {
@@ -597,8 +610,8 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
                 </div>
               </button>
               <div className="mt-3 flex justify-end gap-4 text-xs">
-                <button onClick={async () => { try { await api('/events/' + item.id + '/hide', { method: 'PATCH' }); setItems(prev => prev.filter(x => x.id !== item.id)); } catch (e: any) { setError(e.message); } }} className="text-muted">Скрыть у себя</button>
-                {isAdmin && <button onClick={async () => { if (!confirm('Удалить событие у всех участников?')) return; try { await api('/events/' + item.id, { method: 'DELETE' }); setItems(prev => prev.filter(x => x.id !== item.id)); } catch (e: any) { setError(e.message); } }} className="text-red-500">Удалить у всех</button>}
+                <button onClick={() => hideEvent(item.id)} className="text-muted">Скрыть у себя</button>
+                {isAdmin && <button onClick={() => deleteEvent(item.id)} className="text-red-500">Удалить у всех</button>}
               </div>
             </div>
           : <button key={item.id} onClick={() => openItem(item)}
