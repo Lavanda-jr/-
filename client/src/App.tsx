@@ -256,8 +256,9 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
         : <p className="text-sm text-muted">Администратор группы ещё не привязал расписание МИСИС.</p>}
     </div>
     {admin && <>
-      <h3 className={lbl}>Расписание МИСИС</h3>
-      <div className="rounded-2xl border border-line bg-card p-4">
+      <details className="mt-5 rounded-2xl border border-line bg-card">
+        <summary className="cursor-pointer list-none px-4 py-4 font-medium">Настройка расписания МИСИС <span className="float-right text-muted">⌄</span></summary>
+        <div className="border-t border-line p-4">
         {schedule?.schedule_group
           ? <div className="mb-3 rounded-xl bg-accent/5 p-3"><div className="text-sm font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute} · {schedule.lessons.length} распознанных пар</div>{schedule.schedule_synced_at && <div className="mt-1 text-xs text-muted">Обновлено: {new Date(schedule.schedule_synced_at).toLocaleString('ru-RU')}</div>}</div>
           : <p className="mb-3 text-sm text-muted">Учебная группа ещё не привязана. Выбери институт и найди свою группу в каталоге.</p>}
@@ -277,12 +278,18 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
         {scheduleBusy && <p className="mt-2 text-sm text-muted">Скачиваю и разбираю расписание…</p>}
         {scheduleMessage && <p className="mt-2 text-sm text-emerald-600">{scheduleMessage}</p>}
         {scheduleError && <p className="mt-2 text-sm text-red-500">{scheduleError}</p>}
-      </div>
-      <h3 className={lbl}>Приглашение в «{g.name}»</h3>
-      <div className="rounded-2xl border border-line bg-card p-4">
+        </div>
+      </details>
+      <details className="mt-5 rounded-2xl border border-line bg-card">
+        <summary className="cursor-pointer list-none px-4 py-4 font-medium">Приглашение в группу <span className="float-right text-muted">⌄</span></summary>
+        <div className="border-t border-line p-4">
         <div className="text-2xl font-semibold tracking-widest text-accent">{code || '…'}</div>
-        <div className="mt-3 flex gap-5 text-sm text-accent"><button onClick={share}>Поделиться</button><button onClick={copy}>Копировать</button><button onClick={renew}>Новый код</button></div></div>
-      <h3 className={lbl}>Участники</h3>
+        <div className="mt-3 flex gap-5 text-sm text-accent"><button onClick={share}>Поделиться</button><button onClick={copy}>Копировать</button><button onClick={renew}>Новый код</button></div>
+        </div>
+      </details>
+      <details className="mt-5 rounded-2xl border border-line bg-card">
+        <summary className="cursor-pointer list-none px-4 py-4 font-medium">Участники · {members.length} <span className="float-right text-muted">⌄</span></summary>
+        <div className="border-t border-line">
       <div className={box}>{members.map(u => <div key={u.user_id} className="flex items-center justify-between gap-2 px-4 py-3">
         <div className="min-w-0"><div className="truncate">{u.first_name}</div>{u.username && <div className="text-xs text-muted">@{u.username}</div>}</div>
         {String(u.user_id) === String(me.id) ? <span className="text-xs text-muted">вы</span> :
