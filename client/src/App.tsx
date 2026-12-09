@@ -156,7 +156,7 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
 }
 
 type Role = 'admin' | 'editor' | 'member';
-type Group = { id: number; name: string; role: Role };
+type Group = { id: number; name: string; role: Role };\ntype ScheduleInstitute = { name: string; groups: string[]; source?: string; error?: string };\ntype ScheduleState = { schedule_institute?: string | null; schedule_group?: string | null; schedule_synced_at?: string | null; lessons: { id: number; weekday: string; time_label: string; subject: string; teacher: string; room: string }[] };
 type Member = { user_id: string; first_name: string; username?: string; role: Role };
 const ROLE: Record<Role, string> = { admin: 'Админ', editor: 'Редактор', member: 'Участник' };
 const lbl = 'mb-2 mt-8 px-1 text-xs font-medium uppercase tracking-wider text-muted';
@@ -164,7 +164,7 @@ const box = 'divide-y divide-line overflow-hidden rounded-2xl border border-line
 
 function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupChange }: { me: User; groups: Group[]; g: Group; bot: string | null; onPick: (g: Group) => void; onAdd: () => void; onProfileChange: (u: User) => void; onGroupChange: (g: Group) => void }) {
   const [code, setCode] = useState(''), [members, setMembers] = useState<Member[]>([]);
-  const [nickname, setNickname] = useState(me.display_name ?? ''), [groupName, setGroupName] = useState(g.name);
+  const [nickname, setNickname] = useState(me.display_name ?? ''), [groupName, setGroupName] = useState(g.name);\n  const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState('');\n  const [schedule, setSchedule] = useState<ScheduleState | null>(null), [scheduleBusy, setScheduleBusy] = useState(false), [scheduleError, setScheduleError] = useState(''), [scheduleMessage, setScheduleMessage] = useState('');
   const [profileError, setProfileError] = useState(''), [groupError, setGroupError] = useState('');
   useEffect(() => { setNickname(me.display_name ?? ''); }, [me.display_name]);
   useEffect(() => { setGroupName(g.name); }, [g.id, g.name]);
@@ -177,6 +177,29 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
     catch (e: any) { setGroupError(e.message); }
   };
   const admin = g.role === 'admin';
+  useEffect(() => {
+    if (!admin) return;
+    api<{ institutes: ScheduleInstitute[] }>('/schedule/catalog').then(r => {
+      setCatalog(r.institutes);
+      setInstitute(current => current || r.institutes.find(x => x.name === 'Институт экономики и управления')?.name || r.institutes[0]?.name || '');
+    }).catch(e => setScheduleError(e.message));
+    api<ScheduleState>('/schedule/current').then(setSchedule).catch(() => {});
+  }, [admin, g.id]);
+  const importSchedule = async (groupCode: string) => {
+    setScheduleBusy(true); setScheduleError(''); setScheduleMessage('');
+    try {
+      const result = await api<{ institute: string; group: string; subjects_imported: number; lessons_imported: number }>('/schedule/import', {
+        method: 'POST', body: JSON.stringify({ institute, group: groupCode })
+      });
+      const current = await api<ScheduleState>('/schedule/current');
+      setSchedule(current);
+      setScheduleMessage(`Импортирована группа ${result.group}: ${result.subjects_imported} предметов, ${result.lessons_imported} пар.`);
+      setGroupSearch('');
+    } catch (e: any) { setScheduleError(e.message); }
+    finally { setScheduleBusy(false); }
+  };
+  const selectedInstitute = catalog.find(x => x.name === institute);
+  const filteredGroups = (selectedInstitute?.groups ?? []).filter(x => x.toLowerCase().includes(groupSearch.trim().toLowerCase())).slice(0, 100);
   const load = useCallback(() => {
     if (!admin) return;
     api<{ code: string }>('/invite').then(r => setCode(r.code)).catch(() => {});
@@ -208,6 +231,26 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
       <div className="rounded-2xl border border-line bg-card p-4">
         <div className="flex gap-2"><input value={groupName} onChange={e => setGroupName(e.target.value)} maxLength={60} className={field + ' min-w-0'} /><button onClick={saveGroupName} className="shrink-0 rounded-xl bg-accent px-3 text-sm text-white">Сохранить</button></div>
         {groupError && <p className="mt-2 text-sm text-red-500">{groupError}</p>}
+      </div>
+      <h3 className={lbl}>Расписание МИСИС</h3>
+      <div className="rounded-2xl border border-line bg-card p-4">
+        {schedule?.schedule_group
+          ? <div className="mb-3 rounded-xl bg-accent/5 p-3"><div className="text-sm font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute} · {schedule.lessons.length} распознанных пар</div>{schedule.schedule_synced_at && <div className="mt-1 text-xs text-muted">Обновлено: {new Date(schedule.schedule_synced_at).toLocaleString('ru-RU')}</div>}</div>
+          : <p className="mb-3 text-sm text-muted">Учебная группа ещё не привязана. Выбери институт и найди свою группу в каталоге.</p>}
+        <label className="mb-1 block text-xs text-muted">Институт</label>
+        <select value={institute} onChange={e => { setInstitute(e.target.value); setGroupSearch(''); }} className={field + ' mb-3'}>
+          {catalog.map(item => <option key={item.name} value={item.name}>{item.name}{item.error ? ' · недоступен' : ` · ${item.groups.length}`}</option>)}
+        </select>
+        <input value={groupSearch} onChange={e => setGroupSearch(e.target.value)} placeholder="Найти группу по коду…" className={field + ' mb-2'} />
+        <div className="max-h-52 overflow-y-auto rounded-xl border border-line">
+          {!selectedInstitute?.groups.length ? <p className="p-3 text-sm text-muted">{selectedInstitute?.error || 'В каталоге пока нет групп для этого института'}</p>
+            : !filteredGroups.length ? <p className="p-3 text-sm text-muted">Ничего не найдено</p>
+            : filteredGroups.map(code => <button key={code} disabled={scheduleBusy} onClick={() => importSchedule(code)} className={`block w-full border-b border-line px-3 py-2.5 text-left text-sm last:border-0 disabled:opacity-50 ${schedule?.schedule_group === code ? 'bg-accent/10 text-accent font-medium' : ''}`}>{code}{schedule?.schedule_group === code ? ' · выбрана' : ''}</button>)}
+        </div>
+        <p className="mt-2 text-xs text-muted">Показываю до 100 совпадений. Предметы из Excel добавляются в список предметов группы; существующие задания не удаляются.</p>
+        {scheduleBusy && <p className="mt-2 text-sm text-muted">Скачиваю и разбираю расписание…</p>}
+        {scheduleMessage && <p className="mt-2 text-sm text-emerald-600">{scheduleMessage}</p>}
+        {scheduleError && <p className="mt-2 text-sm text-red-500">{scheduleError}</p>}
       </div>
       <h3 className={lbl}>Приглашение в «{g.name}»</h3>
       <div className="rounded-2xl border border-line bg-card p-4">
