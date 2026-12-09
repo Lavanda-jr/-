@@ -148,6 +148,36 @@ app.post('/api/join', rateLimit({ windowMs: 60_000, limit: 10 }), wrap(async (re
 // ---- Данные группы (заголовок X-Group) ----
 app.use('/api', inGroup);
 
+
+app.get('/api/notifications', wrap(async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id, homework_id, type, title, body, created_at, read_at
+     FROM notifications WHERE user_id=$1 AND group_id=$2
+     ORDER BY created_at DESC LIMIT 100`,
+    [req.user.id, req.gid]
+  );
+  const unread = rows.reduce((n, item) => n + (item.read_at ? 0 : 1), 0);
+  res.json({ items: rows, unread });
+}));
+app.patch('/api/notifications/read-all', wrap(async (req, res) => {
+  await pool.query('UPDATE notifications SET read_at=now() WHERE user_id=$1 AND group_id=$2 AND read_at IS NULL', [req.user.id, req.gid]);
+  res.json({ ok: true });
+}));
+app.patch('/api/notifications/:id/read', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное уведомление' });
+  const result = await pool.query('UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2 AND group_id=$3 AND read_at IS NULL', [id, req.user.id, req.gid]);
+  res.json({ ok: true, changed: result.rowCount > 0 });
+}));
+async function notifyGroup({ groupId, actorId, homeworkId, type, title, body }) {
+  await pool.query(
+    `INSERT INTO notifications (group_id, user_id, homework_id, type, title, body)
+     SELECT $1, m.user_id, $3, $4, $5, $6 FROM memberships m
+     WHERE m.group_id=$1 AND m.user_id<>$2`,
+    [groupId, actorId, homeworkId, type, title, body]
+  );
+}
+
 app.get('/api/subjects', wrap(async (req, res) =>
   res.json((await pool.query('SELECT id, name FROM subjects WHERE group_id=$1 ORDER BY name', [req.gid])).rows)));
 
@@ -217,7 +247,9 @@ app.post('/api/homework', wrap(async (req, res) => {
     `INSERT INTO homework (subject_id, due_date, description, teacher, link, created_by, group_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
     [sid, d.due_date, d.description, d.teacher || null, d.link || null, req.user.id, req.gid]);
-  res.status(201).json((await pool.query(`${SELECT} WHERE h.id=$1`, [rows[0].id])).rows[0]);
+  const created = (await pool.query(`${SELECT} WHERE h.id=$1`, [rows[0].id])).rows[0];
+  await notifyGroup({ groupId: req.gid, actorId: req.user.id, homeworkId: rows[0].id, type: 'homework_created', title: 'Новое задание', body: `${created.subject_name}: ${created.description.slice(0, 180)}` });
+  res.status(201).json(created);
 }));
 
 // Править и удалять: админ и редактор — любые, участник — только свои
@@ -237,13 +269,17 @@ app.put('/api/homework/:id', wrap(async (req, res) => {
     `UPDATE homework SET subject_id=$1, due_date=$2, description=$3, teacher=$4, link=$5, updated_by=$6, updated_at=now()
      WHERE id=$7 AND group_id=$8`,
     [sid, d.due_date, d.description, d.teacher || null, d.link || null, req.user.id, Number(req.params.id), req.gid]);
-  res.json((await pool.query(`${SELECT} WHERE h.id=$1`, [Number(req.params.id)])).rows[0]);
+  const updated = (await pool.query(`${SELECT} WHERE h.id=$1`, [Number(req.params.id)])).rows[0];
+  await notifyGroup({ groupId: req.gid, actorId: req.user.id, homeworkId: Number(req.params.id), type: 'homework_updated', title: 'Задание изменено', body: `${updated.subject_name}: ${updated.description.slice(0, 180)}` });
+  res.json(updated);
 }));
 
 app.delete('/api/homework/:id', wrap(async (req, res) => {
   const ok = await canModify(req);
   if (ok === 'missing') return res.status(404).json({ error: 'Не найдено' });
   if (!ok) return res.status(403).json({ error: 'Нет прав на удаление' });
+  const deleted = (await pool.query(`${SELECT} WHERE h.id=$1 AND h.group_id=$2`, [Number(req.params.id), req.gid])).rows[0];
+  await notifyGroup({ groupId: req.gid, actorId: req.user.id, homeworkId: Number(req.params.id), type: 'homework_deleted', title: 'Задание удалено', body: `${deleted.subject_name}: ${deleted.description.slice(0, 180)}` });
   await pool.query('DELETE FROM homework WHERE id=$1 AND group_id=$2', [Number(req.params.id), req.gid]);
   res.status(204).end();
 }));
