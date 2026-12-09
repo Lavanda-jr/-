@@ -84,7 +84,8 @@ CREATE INDEX IF NOT EXISTS notifications_unread ON notifications(user_id, group_
 -- Персональные напоминания: становятся видимыми после наступления scheduled_at.
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ;
 ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
-ALTER TABLE notifications ADD CONSTRAINT notifications_type_check CHECK (type IN ('homework_created', 'homework_updated', 'homework_deleted', 'custom_reminder'));
+ALTER TABLE notifications ADD CONSTRAINT notifications_type_check CHECK (type IN ('homework_created', 'homework_updated', 'homework_deleted', 'custom_reminder', 'group_event'));
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS created_by BIGINT REFERENCES users(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS notifications_scheduled ON notifications(user_id, group_id, scheduled_at) WHERE type='custom_reminder';
 
 
