@@ -165,7 +165,7 @@ const SIX_HOURS = 6 * 60 * 60 * 1000;
 
 async function readCatalog(pool) {
   const { rows } = await pool.query(
-    "SELECT i.institute_name AS name, i.source_url AS source, i.status, i.error, i.synced_at, " +
+    "SELECT i.institute_name AS name, i.source_url AS source, i.status, i.error, i.synced_at, i.updated_at, " +
     "COALESCE(json_agg(g.group_code ORDER BY g.group_code) FILTER (WHERE g.group_code IS NOT NULL), '[]'::json) AS groups " +
     "FROM schedule_catalog_institutes i LEFT JOIN schedule_catalog_groups g ON g.institute_name=i.institute_name " +
     "GROUP BY i.institute_name ORDER BY i.institute_name"
@@ -173,7 +173,7 @@ async function readCatalog(pool) {
   const byName = new Map(rows.map(item => [item.name, item]));
   return INSTITUTES.map(name => {
     const item = byName.get(name);
-    return item ? { name, source: item.source, status: item.status, error: item.error, synced_at: item.synced_at, groups: item.groups }
+    return item ? { name, source: item.source, status: item.status, error: item.error, synced_at: item.synced_at, updated_at: item.updated_at, groups: item.groups }
       : { name, groups: [], status: 'pending', error: null, synced_at: null };
   });
 }
@@ -187,7 +187,17 @@ export async function refreshScheduleCatalog(pool) {
       const lock = await client.query("SELECT pg_try_advisory_lock(hashtext($1)) AS locked", ['misis-schedule-catalog-refresh']);
       locked = lock.rows[0]?.locked === true;
       if (!locked) return { skipped: true };
-      const links = await officialLinks();
+      let links;
+      try { links = await officialLinks(); }
+      catch (error) {
+        await client.query(
+          "INSERT INTO schedule_catalog_institutes (institute_name,status,error,updated_at) VALUES " +
+          INSTITUTES.map((_, i) => `(${i * 2 + 1},'error',${i * 2 + 2},now())`).join(',') +
+          " ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
+          INSTITUTES.flatMap(name => [name, error?.message || 'Официальная страница расписания недоступна'])
+        );
+        return { refreshed: false, error: error?.message || 'Официальная страница расписания недоступна' };
+      }
       const byName = new Map(links.map(item => [item.name, item]));
       for (const instituteName of INSTITUTES) {
         const item = byName.get(instituteName);
@@ -228,6 +238,7 @@ export async function refreshScheduleCatalog(pool) {
           await client.query('COMMIT');
           workbookCache.delete(item.url);
         } catch (error) {
+          workbookCache.delete(item.url);
           await client.query('ROLLBACK').catch(() => {});
           await client.query(
             "INSERT INTO schedule_catalog_institutes (institute_name,source_url,status,error,updated_at) VALUES ($1,$2,'error',$3,now()) " +
@@ -247,8 +258,8 @@ export async function refreshScheduleCatalog(pool) {
 
 export async function getScheduleCatalog(pool) {
   const institutes = await readCatalog(pool);
-  const latest = institutes.reduce((max, item) => Math.max(max, item.synced_at ? new Date(item.synced_at).getTime() : 0), 0);
-  const stale = !latest || Date.now() - latest > SIX_HOURS || institutes.some(item => item.status === 'pending');
+  const lastAttempt = institutes.reduce((max, item) => Math.max(max, item.updated_at ? new Date(item.updated_at).getTime() : 0), 0);
+  const stale = !lastAttempt || Date.now() - lastAttempt > SIX_HOURS || institutes.some(item => item.status === 'pending');
   if (stale) void refreshScheduleCatalog(pool).catch(error => console.error('Schedule catalog refresh failed:', error));
   return { institutes, refreshing: Boolean(refreshPromise), stale };
 }
