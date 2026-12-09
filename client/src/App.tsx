@@ -274,7 +274,7 @@ function Onboard({ onDone, onCancel }: { onDone: (g: Group) => void; onCancel?: 
 
 function ReminderForm({ onDone, onCancel, initial }: { onDone: () => void; onCancel: () => void; initial?: NotificationItem }) {
   const makeDefault = () => { const d = new Date(Date.now()+3600000); d.setMinutes(Math.ceil(d.getMinutes()/5)*5,0,0); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
-  const toLocal = (value?: string) => { if (!value) return makeDefault(); const d = new Date(value); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
+  const toLocal = (value?: string | null) => { if (!value) return makeDefault(); const d = new Date(value); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
   const [title, setTitle] = useState(initial?.title ?? ''), [body, setBody] = useState(initial?.body ?? '');
   const [when, setWhen] = useState(() => toLocal(initial?.scheduled_at)), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const submit = async () => {
