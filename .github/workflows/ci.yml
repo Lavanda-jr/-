@@ -26,4 +26,4 @@ jobs:
       - name: Install server dependencies
         run: npm --prefix server install
       - name: Check server syntax
-        run: node --check server/index.js
+        run: node --check server/index.js && node --check server/schedule.js
