@@ -8,6 +8,7 @@ import pg from 'pg';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
+import { getScheduleCatalog, importGroupSchedule } from './schedule.js';
 pg.types.setTypeParser(1082, v => v); // DATE как строка YYYY-MM-DD
 
 const { BOT_TOKEN, DATABASE_URL, PORT = 3000 } = process.env;
@@ -347,6 +348,63 @@ app.patch('/api/groups/current', adminOnly, wrap(async (req, res) => {
   const { name } = z.object({ name: z.string().trim().min(2, 'Название слишком короткое').max(60) }).parse(req.body);
   const { rows } = await pool.query('UPDATE groups SET name=$1 WHERE id=$2 RETURNING id, name', [name, req.gid]);
   res.json(rows[0]);
+}));
+app.get('/api/schedule/catalog', wrap(async (_req, res) => {
+  const institutes = await getScheduleCatalog();
+  res.json({ institutes });
+}));
+app.get('/api/schedule/current', wrap(async (req, res) => {
+  const { rows: [group] } = await pool.query(
+    'SELECT schedule_institute, schedule_group, schedule_source, schedule_synced_at FROM groups WHERE id=$1',
+    [req.gid]
+  );
+  const { rows: lessons } = await pool.query(
+    'SELECT id, weekday, time_label, subject, teacher, room FROM schedule_lessons WHERE group_id=$1 ORDER BY weekday, time_label, subject',
+    [req.gid]
+  );
+  res.json({ ...group, lessons });
+}));
+app.post('/api/schedule/import', adminOnly, wrap(async (req, res) => {
+  const data = z.object({
+    institute: z.string().trim().min(2).max(120),
+    group: z.string().trim().min(3).max(40)
+  }).parse(req.body);
+  let parsed;
+  try {
+    parsed = await importGroupSchedule(data.institute, data.group);
+  } catch (error) {
+    return res.status(422).json({ error: error.message || 'Не удалось разобрать расписание' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const name of parsed.subjects) {
+      await client.query(
+        `INSERT INTO subjects (name, created_by, group_id) VALUES ($1,$2,$3)
+         ON CONFLICT (group_id, name) DO NOTHING`,
+        [name, req.user.id, req.gid]
+      );
+    }
+    await client.query('DELETE FROM schedule_lessons WHERE group_id=$1', [req.gid]);
+    for (const lesson of parsed.lessons) {
+      await client.query(
+        `INSERT INTO schedule_lessons (group_id, weekday, time_label, subject, teacher, room, source_sheet, source_row)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        [req.gid, lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room, lesson.source_sheet, lesson.source_row]
+      );
+    }
+    await client.query(
+      'UPDATE groups SET schedule_institute=$1, schedule_group=$2, schedule_source=$3, schedule_synced_at=now() WHERE id=$4',
+      [parsed.institute, parsed.group, parsed.source, req.gid]
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+  res.json({ institute: parsed.institute, group: parsed.group, subjects_imported: parsed.subjects.length, lessons_imported: parsed.lessons.length, synced_at: new Date().toISOString() });
 }));
 app.get('/api/invite', adminOnly, wrap(async (req, res) =>
   res.json({ code: (await pool.query('SELECT invite_code FROM groups WHERE id=$1', [req.gid])).rows[0].invite_code })));
