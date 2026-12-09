@@ -39,9 +39,10 @@ export function extractGroups(book) {
 }
 
 const DAY = /^(пн\.?|понедельник|вт\.?|вторник|ср\.?|среда|чт\.?|четверг|пт\.?|пятница|сб\.?|суббота|вс\.?|воскресенье)$/i;
-const TIME = /(?:с\s*)?\d{1,2}[:.]\d{2}\s*(?:[-–—]|до)\s*\d{1,2}[:.]\d{2}/i;
+const TIME = /(?:с\s*)?\d{1,2}[:.]\d{2}(?::\d{2})?\s*(?:[-–—]|до)\s*\d{1,2}[:.]\d{2}(?::\d{2})?/i;
+const TIME_ONLY = /^(?:с\s*)?\d{1,2}[:.]\d{2}(?::\d{2})?\s*(?:[-–—]|до)\s*\d{1,2}[:.]\d{2}(?::\d{2})?$/i;
 const extractTime = value => {
-  const match = norm(value).match(/(?:с\s*)?(\d{1,2}[:.]\d{2})\s*(?:[-–—]|до)\s*(\d{1,2}[:.]\d{2})/i);
+  const match = norm(value).match(/(?:с\s*)?(\d{1,2}[:.]\d{2})(?::\d{2})?\s*(?:[-–—]|до)\s*(\d{1,2}[:.]\d{2})(?::\d{2})?/i);
   return match ? match[1].replace('.', ':') + ' - ' + match[2].replace('.', ':') : '';
 };
 const detectWeek = value => {
@@ -62,7 +63,7 @@ export function extractGroupSubjects(book, group) {
   const names = new Set();
   const lessons = [];
   const addSubject = value => {
-    const clean = norm(value).replace(/^\s*(?:с\s*)?\d{1,2}[:.]\d{2}\s*(?:[-–—]|до)\s*\d{1,2}[:.]\d{2}\s*/i, '').replace(/^\s*(?:(?:1\s*,\s*2)|[12])\s*п\.?\s*г\.?\s*/i, '').replace(/\s*[([]?\s*(?:лекционн(?:ые|ая|ое)|лекция|практическ(?:ие|ая|ое)|практика|семинар(?:ы|ские)?|лабораторн(?:ые|ая|ое)|лабораторная работа)\s*[)\]]?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+    const clean = norm(value).replace(/^\s*(?:с\s*)?\d{1,2}[:.]\d{2}(?::\d{2})?\s*(?:[-–—]|до)\s*\d{1,2}[:.]\d{2}(?::\d{2})?\s*/i, '').replace(/^\s*(?:(?:1\s*,\s*2)|[12])\s*п\.?\s*г\.?\s*/i, '').replace(/\s*[([]?\s*(?:лекционн(?:ые|ая|ое)|лекция|практическ(?:ие|ая|ое)|практика|семинар(?:ы|ские)?|лабораторн(?:ые|ая|ое)|лабораторная работа)\s*[)\]]?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
     if (clean.length >= 3 && clean.length <= 180 && !DAY.test(clean) && !TIME.test(clean) && !isGroup(clean)) names.add(clean);
     return clean;
   };
@@ -138,7 +139,7 @@ export function extractGroupSubjects(book, group) {
         const time = extractTime(row.find(x => TIME.test(norm(x))) ?? '');
         const room = norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
         const candidates = row.map((value, ci) => ({ value: norm(value), ci })).filter(x =>
-          x.value.length >= 3 && x.value.length <= 180 && !DAY.test(x.value) && !TIME.test(x.value) &&
+          x.value.length >= 3 && x.value.length <= 180 && !DAY.test(x.value) && !TIME_ONLY.test(x.value) &&
           !isGroup(x.value) && !/^(лекция|практика|семинар|лабораторная|преподаватель|аудитория|время)$/i.test(x.value) &&
           x.value !== room
         );
@@ -169,7 +170,7 @@ export function extractGroupSubjects(book, group) {
         const raw = cellLines[0] ?? norm(row[ci]);
         if (!raw || isGroup(raw) || raw.length < 3 || raw.length > 180) continue;
         if (/^(понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|день недели|дисциплина|предмет|преподаватель|аудитория|время|неделя)$/i.test(raw)) continue;
-        if (TIME.test(raw) || /^\d{1,2}[.:]\d{2}$/.test(raw) || /^\d{1,2}\.\d{1,2}(?:\.\d{2,4})?$/.test(raw)) continue;
+        if (TIME_ONLY.test(raw) || /^\d{1,2}[.:]\d{2}$/.test(raw) || /^\d{1,2}\.\d{1,2}(?:\.\d{2,4})?$/.test(raw)) continue;
         const subject = addSubject(raw);
         if (subject.length < 3) continue;
         const day = carriedDay;
