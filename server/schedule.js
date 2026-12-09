@@ -162,14 +162,18 @@ function extractGroupSubjects(book, group) {
 export async function getScheduleCatalog() {
   if (catalogCache.data && Date.now() - catalogCache.at < 10 * 60 * 1000) return catalogCache.data;
   const links = await officialLinks();
-  const institutes = await Promise.all(links.map(async item => {
+  const institutes = [];
+  // Parse files one at a time: Excel workbooks can be memory-heavy on a small instance.
+  for (const item of links) {
     try {
       const book = await loadWorkbook(item.url);
-      return { name: item.name, groups: extractGroups(book), source: item.url };
+      institutes.push({ name: item.name, groups: extractGroups(book), source: item.url });
     } catch {
-      return { name: item.name, groups: [], error: 'Файл пока не удалось прочитать' };
+      institutes.push({ name: item.name, groups: [], error: 'Файл пока не удалось прочитать' });
+    } finally {
+      workbookCache.clear();
     }
-  }));
+  }
   catalogCache = { at: Date.now(), data: institutes };
   return institutes;
 }
