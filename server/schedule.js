@@ -3,7 +3,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SOURCE = 'https://misis.ru/students/schedule/';
 const INSTITUTES = [
   'Институт базового образования',
   'Институт биомедицинской инженерии',
@@ -22,31 +21,6 @@ const canonicalGroup = value => String(value).toUpperCase().replace(/\s*[-–—
 
 const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'schedule');
 const CATALOG_FILE = path.join(DATA_DIR, 'catalog.json');
-
-async function officialLinks() {
-  const response = await fetch(SOURCE, { headers: { 'User-Agent': 'StudentDiary/1.0' }, signal: AbortSignal.timeout(15000) });
-  if (!response.ok) throw new Error('Официальная страница расписания временно недоступна');
-  const html = await response.text();
-  const anchors = [...html.matchAll(/<a\b([^>]*href=["']([^"']+)["'][^>]*)>([\s\S]*?)<\/a>/gi)];
-  const links = [];
-  for (const institute of INSTITUTES) {
-    const key = institute.toLowerCase().replace(/ё/g, 'е');
-    let match = anchors.find(a => norm(a[3]).toLowerCase().replace(/ё/g, 'е').includes(key));
-    if (!match) {
-      match = anchors.find(a => {
-        const pos = a.index ?? 0;
-        const context = norm(html.slice(Math.max(0, pos - 500), pos + 500)).toLowerCase().replace(/ё/g, 'е');
-        return context.includes(key) && /\.xls[x]?([?#]|$)/i.test(a[2]);
-      });
-    }
-    if (match) links.push({ name: institute, url: new URL(match[2], SOURCE).toString() });
-  }
-  // The IEU link is a stable official direct file when the page markup hides its download anchor.
-  if (!links.some(x => x.name === 'Институт экономики и управления')) {
-    links.push({ name: 'Институт экономики и управления', url: 'https://misis.ru/files/-/781e043213238aa63fceba3efb670432/eupp-031226.xls' });
-  }
-  return links;
-}
 
 
 function sheetRows(book, sheetName) {
