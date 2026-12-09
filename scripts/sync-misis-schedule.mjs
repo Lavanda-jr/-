@@ -2,7 +2,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseScheduleWorkbook } from '../server/schedule.js';
-import XLSX from 'xlsx';
+import { createRequire } from 'node:module';
+const require = createRequire(new URL('../server/package.json', import.meta.url));
+const XLSX = require('xlsx');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'server', 'data', 'schedule');
