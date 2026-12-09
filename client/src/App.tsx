@@ -369,12 +369,15 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
     const startYear = date.getMonth() >= 8 ? date.getFullYear() : date.getFullYear() - 1;
     // Week parity changes on Monday, not on the anniversary of September 1.
     const firstSeptember = new Date(Date.UTC(startYear, 8, 1));
+    // MISIS timetable parity starts with the first full teaching week:
+    // the Monday on or after September 1. If classes begin in the partial
+    // September 1-6 week, keep it in week 1 rather than shifting the whole year.
     const firstMonday = new Date(firstSeptember);
-    firstMonday.setUTCDate(firstSeptember.getUTCDate() - ((firstSeptember.getUTCDay() + 6) % 7));
+    firstMonday.setUTCDate(firstSeptember.getUTCDate() + ((8 - firstSeptember.getUTCDay()) % 7));
     const current = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
-    return Math.floor((current - firstMonday.getTime()) / 604800000) + 1;
+    return Math.max(1, Math.floor((current - firstMonday.getTime()) / 604800000) + 1);
   };
-  // The first academic week is upper; upper/lower changes every Monday.
+  // Week 1 is upper; parity changes every Monday.
   const weekType = weekOverride ?? (academicWeekNumber(selectedDate) % 2 ? 'upper' : 'lower');
     const weekdayIndex = (value: string) => {
     const v = value.toLowerCase().replace(/ё/g, 'е').replace(/\./g, '').trim();
@@ -420,8 +423,8 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
             <span className="px-2 text-xs font-medium text-muted">{weekType === 'upper' ? 'Верхняя неделя' : 'Нижняя неделя'}</span>
             <div className="flex rounded-lg bg-bg p-1">
               <button onClick={() => setWeekOverride(null)} className={`rounded-md px-2 py-1.5 text-xs ${weekOverride === null ? 'bg-accent text-white' : 'text-muted'}`}>Авто</button>
-              <button onClick={() => setWeekOverride('upper')} className={`rounded-md px-3 py-1.5 text-xs ${weekType === 'upper' ? 'bg-accent text-white' : 'text-muted'}`}>Верхняя</button>
-              <button onClick={() => setWeekOverride('lower')} className={`rounded-md px-3 py-1.5 text-xs ${weekType === 'lower' ? 'bg-accent text-white' : 'text-muted'}`}>Нижняя</button>
+              <button onClick={() => setWeekOverride('upper')} className={`rounded-md px-3 py-1.5 text-xs ${weekOverride === 'upper' ? 'bg-accent text-white' : 'text-muted'}`}>Верхняя</button>
+              <button onClick={() => setWeekOverride('lower')} className={`rounded-md px-3 py-1.5 text-xs ${weekOverride === 'lower' ? 'bg-accent text-white' : 'text-muted'}`}>Нижняя</button>
             </div>
           </div>
           <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
