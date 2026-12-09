@@ -156,7 +156,9 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
 }
 
 type Role = 'admin' | 'editor' | 'member';
-type Group = { id: number; name: string; role: Role };\ntype ScheduleInstitute = { name: string; groups: string[]; source?: string; error?: string };\ntype ScheduleState = { schedule_institute?: string | null; schedule_group?: string | null; schedule_synced_at?: string | null; lessons: { id: number; weekday: string; time_label: string; subject: string; teacher: string; room: string }[] };
+type Group = { id: number; name: string; role: Role };
+type ScheduleInstitute = { name: string; groups: string[]; source?: string; error?: string };
+type ScheduleState = { schedule_institute?: string | null; schedule_group?: string | null; schedule_synced_at?: string | null; lessons: { id: number; weekday: string; time_label: string; subject: string; teacher: string; room: string }[] };
 type Member = { user_id: string; first_name: string; username?: string; role: Role };
 const ROLE: Record<Role, string> = { admin: 'Админ', editor: 'Редактор', member: 'Участник' };
 const lbl = 'mb-2 mt-8 px-1 text-xs font-medium uppercase tracking-wider text-muted';
@@ -164,7 +166,9 @@ const box = 'divide-y divide-line overflow-hidden rounded-2xl border border-line
 
 function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupChange }: { me: User; groups: Group[]; g: Group; bot: string | null; onPick: (g: Group) => void; onAdd: () => void; onProfileChange: (u: User) => void; onGroupChange: (g: Group) => void }) {
   const [code, setCode] = useState(''), [members, setMembers] = useState<Member[]>([]);
-  const [nickname, setNickname] = useState(me.display_name ?? ''), [groupName, setGroupName] = useState(g.name);\n  const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState('');\n  const [schedule, setSchedule] = useState<ScheduleState | null>(null), [scheduleBusy, setScheduleBusy] = useState(false), [scheduleError, setScheduleError] = useState(''), [scheduleMessage, setScheduleMessage] = useState('');
+  const [nickname, setNickname] = useState(me.display_name ?? ''), [groupName, setGroupName] = useState(g.name);
+  const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState('');
+  const [schedule, setSchedule] = useState<ScheduleState | null>(null), [scheduleBusy, setScheduleBusy] = useState(false), [scheduleError, setScheduleError] = useState(''), [scheduleMessage, setScheduleMessage] = useState('');
   const [profileError, setProfileError] = useState(''), [groupError, setGroupError] = useState('');
   useEffect(() => { setNickname(me.display_name ?? ''); }, [me.display_name]);
   useEffect(() => { setGroupName(g.name); }, [g.id, g.name]);
