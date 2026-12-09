@@ -178,7 +178,7 @@ export function extractGroupSubjects(book, group) {
         const previousRow = rows[ri - 1] ?? [];
         const previousTime = extractTime(previousRow.find(x => TIME.test(norm(x))) ?? '');
         const isLowerWeekRow = hasPairedWeekRows && !rowTime && Boolean(previousTime);
-        const time = rowTime || (isLowerWeekRow ? previousTime : '');
+        const time = extractTime(raw) || rowTime || (isLowerWeekRow ? previousTime : '');
         const week_type = detectWeek(row[ci]) || detectWeek(cellLines.join(' ')) || columnWeeks.get(ci) || carriedWeek ||
           (hasPairedWeekRows ? rowTime ? 'upper' : isLowerWeekRow ? 'lower' : 'both' : 'both');
         const lesson_type = detectLessonType([row[ci], ...cellLines.slice(1)].join(' '));
