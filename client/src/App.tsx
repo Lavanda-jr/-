@@ -10,7 +10,7 @@ const PROGRESS_LABEL: Record<ProgressStatus, string> = {
   done: 'Выполнено',
 };
 type User = { id: string; first_name: string; last_name?: string; username?: string; role: 'admin' | 'user'; is_active: boolean };
-type Tab = 'home' | 'cal' | 'all' | 'add' | 'me';
+type Tab = 'home' | 'cal' | 'all' | 'add' | 'notifications' | 'me';
 
 let gid = 0;
 async function api<T = any>(path: string, opt: RequestInit = {}): Promise<T> {
@@ -259,12 +259,65 @@ function Onboard({ onDone, onCancel }: { onDone: (g: Group) => void; onCancel?: 
   </div>;
 }
 
+
+type NotificationItem = { id: string; homework_id: number | null; type: 'homework_created' | 'homework_updated' | 'homework_deleted'; title: string; body: string; created_at: string; read_at: string | null };
+function Notifications({ rev, onUnreadChange }: { rev: number; onUnreadChange: (n: number) => void }) {
+  const [items, setItems] = useState<NotificationItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const load = useCallback(() => {
+    setLoading(true); setError('');
+    api<{ items: NotificationItem[]; unread: number }>('/notifications')
+      .then(r => { setItems(r.items); onUnreadChange(r.unread); })
+      .catch(e => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [onUnreadChange, rev]);
+  useEffect(load, [load]);
+  const markRead = async (id: string) => {
+    try {
+      await api('/notifications/' + id + '/read', { method: 'PATCH' });
+      setItems(prev => prev.map(x => x.id === id ? { ...x, read_at: new Date().toISOString() } : x));
+      onUnreadChange(Math.max(0, items.filter(x => !x.read_at).length - 1));
+    } catch (e: any) { setError(e.message); }
+  };
+  const markAll = async () => {
+    try {
+      await api('/notifications/read-all', { method: 'PATCH' });
+      setItems(prev => prev.map(x => ({ ...x, read_at: x.read_at || new Date().toISOString() })));
+      onUnreadChange(0);
+    } catch (e: any) { setError(e.message); }
+  };
+  return <div className="fade">
+    <div className="mb-5 flex items-center justify-between gap-3">
+      <h1 className="text-3xl font-semibold tracking-tight">Уведомления</h1>
+      {!!items.some(x => !x.read_at) && <button onClick={markAll} className="text-sm text-accent">Прочитать все</button>}
+    </div>
+    {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
+    {loading ? <p className="py-12 text-center text-muted">Загрузка…</p>
+      : !items.length ? <div className="py-16 text-center text-muted"><div className="mb-2 text-3xl">♧</div>Пока уведомлений нет</div>
+      : <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
+        {items.map(item => <button key={item.id} onClick={() => !item.read_at && markRead(item.id)}
+          className={`block w-full px-4 py-4 text-left ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
+          <div className="flex items-start gap-3">
+            <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at ? 'bg-transparent' : 'bg-accent'}`} />
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">{item.title}</span>
+              <span className="mt-1 block text-sm text-muted">{item.body}</span>
+              <span className="mt-2 block text-xs text-muted">{new Date(item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+            </span>
+          </div>
+        </button>)}
+      </div>}
+  </div>;
+}
+
 const Ico = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
 const NAV: [Tab, string, ReactNode][] = [
   ['home', 'Главная', <path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />],
   ['cal', 'Календарь', <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18M8 3v4M16 3v4" /></>],
   ['add', 'Добавить', <path d="M12 5v14M5 12h14" />],
   ['all', 'Все', <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />],
+  ['notifications', 'Уведомления', <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>],
   ['me', 'Профиль', <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>],
 ];
 
@@ -272,7 +325,7 @@ export default function App() {
   const [me, setMe] = useState<{ user: User; groups: Group[]; bot: string | null } | null>(null), [fatal, setFatal] = useState('');
   const [g, setG] = useState<Group | null>(null), [adding, setAdding] = useState(false);
   const [subjects, setSubjects] = useState<Subject[]>([]), [tab, setTab] = useState<Tab>('home');
-  const [open, setOpen] = useState<HW | null>(null), [edit, setEdit] = useState(false), [rev, setRev] = useState(0);
+  const [open, setOpen] = useState<HW | null>(null), [edit, setEdit] = useState(false), [rev, setRev] = useState(0), [unread, setUnread] = useState(0);
 
   const pick = (x: Group) => {
     gid = x.id; try { localStorage.setItem('gid', String(x.id)); } catch {}
@@ -292,6 +345,8 @@ export default function App() {
   }, []);
   useEffect(() => { if (g) api<Subject[]>('/subjects').then(setSubjects).catch(() => {}); }, [g, rev]);
 
+  const updateUnread = useCallback((n: number) => setUnread(n), []);
+  useEffect(() => { if (g) api<{ items: NotificationItem[]; unread: number }>('/notifications').then(r => setUnread(r.unread)).catch(() => {}); }, [g, rev]);
   const back = useCallback(() => { if (adding) setAdding(false); else if (edit) setEdit(false); else setOpen(null); }, [adding, edit]);
   useEffect(() => {
     const bb = tg?.BackButton; if (!bb) return;
@@ -311,14 +366,15 @@ export default function App() {
       : tab === 'home' ? <Home group={g.name} onOpen={setOpen} rev={rev} />
       : tab === 'cal' ? <Cal onOpen={setOpen} rev={rev} />
       : tab === 'all' ? <All subjects={subjects} onOpen={setOpen} rev={rev} />
+      : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} />
       : tab === 'add' ? <Form key={rev} subjects={subjects} onDone={done} />
       : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} onPick={pick} onAdd={() => setAdding(true)} />}
     <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-      <div className="mx-auto grid max-w-xl grid-cols-5 items-center py-1.5">
+      <div className="mx-auto grid max-w-xl grid-cols-6 items-center py-1.5">
         {NAV.map(([t, l, ic]) => t === 'add'
           ? <button key={t} onClick={() => go(t)} aria-label={l} className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accent text-white shadow-lg shadow-accent/30 active:scale-95"><Ico>{ic}</Ico></button>
           : <button key={t} onClick={() => go(t)} aria-label={l} className={`flex flex-col items-center gap-0.5 py-1.5 ${tab === t && !open ? 'text-accent' : 'text-muted'}`}>
-              <Ico>{ic}</Ico><span className="hidden text-[10px] min-[380px]:block">{l}</span></button>)}
+              <span className="relative"><Ico>{ic}</Ico>{t === "notifications" && unread > 0 && <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] text-white">{unread > 9 ? "9+" : unread}</span>}</span><span className="hidden text-[10px] min-[380px]:block">{l}</span></button>)}
       </div></nav>
   </div>;
 }
