@@ -67,10 +67,16 @@ export function extractGroupSubjects(book, group) {
     if (target === 'БЭК-26-6-7' && sheetName === '1 курс') {
       const ws = book.Sheets[sheetName];
       const range = XLSX.utils.decode_range(ws['!ref']);
+      const targetCols = [];
+      rows.forEach((row, ri) => row.forEach((cell, ci) => {
+        if (isGroup(cell) && [...String(cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target)) targetCols.push({ row: ri + 1, col: ci, code: String(cell) });
+      }));
+      const minCol = Math.max(range.s.c, Math.min(...targetCols.map(x => x.col)) - 4);
+      const maxCol = Math.min(range.e.c, Math.max(...targetCols.map(x => x.col)) + 8);
       const debugRows = [];
       for (let ri = range.s.r; ri <= range.e.r; ri++) {
         const cells = [];
-        for (let ci = range.s.c; ci <= Math.min(range.e.c, 24); ci++) {
+        for (let ci = minCol; ci <= maxCol; ci++) {
           const cell = ws[XLSX.utils.encode_cell({ r: ri, c: ci })];
           if (cell && cell.v !== undefined && cell.v !== '') {
             const fill = book.Styles?.CellXf?.[cell.s]?.fillId;
@@ -79,6 +85,7 @@ export function extractGroupSubjects(book, group) {
         }
         if (cells.length) debugRows.push(`${ri + 1}: ${cells.join(' | ')}`);
       }
+      console.log('[schedule-debug-columns] ' + JSON.stringify({ targetCols, range: ws['!ref'], minCol, maxCol }));
       console.log('[schedule-debug]\\n' + debugRows.join('\\n'));
     }
     // Prefer explicit column headers whenever the workbook provides them.
