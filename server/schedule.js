@@ -39,7 +39,11 @@ export function extractGroups(book) {
 }
 
 const DAY = /^(пн\.?|понедельник|вт\.?|вторник|ср\.?|среда|чт\.?|четверг|пт\.?|пятница|сб\.?|суббота|вс\.?|воскресенье)$/i;
-const TIME = /(?:\d{1,2}[:.]\d{2})\s*[-–—]\s*(?:\d{1,2}[:.]\d{2})/;
+const TIME = /(?:с\s*)?\d{1,2}[:.]\d{2}\s*(?:[-–—]|до)\s*\d{1,2}[:.]\d{2}/i;
+const extractTime = value => {
+  const match = norm(value).match(/(?:с\s*)?(\d{1,2}[:.]\d{2})\s*(?:[-–—]|до)\s*(\d{1,2}[:.]\d{2})/i);
+  return match ? \`\${match[1].replace('.', ':')} - \${match[2].replace('.', ':')}\` : '';
+};
 const detectWeek = value => {
   const text = norm(value).toLowerCase().replace(/ё/g, 'е');
   const upper = /верхн|числител|нечетн|odd|1\s*[-яй]?\s*недел/.test(text);
@@ -58,7 +62,7 @@ export function extractGroupSubjects(book, group) {
   const names = new Set();
   const lessons = [];
   const addSubject = value => {
-    const clean = norm(value).replace(/\s*[([]?\s*(?:лекционн(?:ые|ая|ое)|лекция|практическ(?:ие|ая|ое)|практика|семинар(?:ы|ские)?|лабораторн(?:ые|ая|ое)|лабораторная работа)\s*[)\]]?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
+    const clean = norm(value).replace(/^\s*(?:с\s*)?\d{1,2}[:.]\d{2}\s*(?:[-–—]|до)\s*\d{1,2}[:.]\d{2}\s*/i, '').replace(/^\s*(?:(?:1\s*,\s*2)|[12])\s*п\.?\s*г\.?\s*/i, '').replace(/\s*[([]?\s*(?:лекционн(?:ые|ая|ое)|лекция|практическ(?:ие|ая|ое)|практика|семинар(?:ы|ские)?|лабораторн(?:ые|ая|ое)|лабораторная работа)\s*[)\]]?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
     if (clean.length >= 3 && clean.length <= 180 && !DAY.test(clean) && !TIME.test(clean) && !isGroup(clean)) names.add(clean);
     return clean;
   };
@@ -86,7 +90,7 @@ export function extractGroupSubjects(book, group) {
         const subject = addSubject(subjectRaw);
         if (subject.length < 3) continue;
         const day = carriedDay;
-        const time = timeCol >= 0 ? norm(row[timeCol]) : norm(row.find(x => TIME.test(norm(x))) ?? '');
+        const time = extractTime(timeCol >= 0 ? row[timeCol] : row.find(x => TIME.test(norm(x))) ?? '') || (timeCol >= 0 ? norm(row[timeCol]) : '');
         const teacher = teacherCol >= 0 ? norm(row[teacherCol]) : '';
         const room = roomCol >= 0 ? norm(row[roomCol]) : norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
         if (day || time) lessons.push({ day, time, subject, teacher, room, week_type: detectWeek(weekCell) || carriedWeek || 'both', lesson_type: detectLessonType(lessonTypeCol >= 0 ? row[lessonTypeCol] : subjectRaw), source_sheet: sheetName, source_row: ri + 1 });
@@ -131,7 +135,7 @@ export function extractGroupSubjects(book, group) {
         if (DAY.test(dayCell)) carriedDay = dayCell;
         if (detectWeek(row.join(' '))) carriedWeek = detectWeek(row.join(' '));
         const day = carriedDay;
-        const time = norm(row.find(x => TIME.test(norm(x))) ?? '');
+        const time = extractTime(row.find(x => TIME.test(norm(x))) ?? '');
         const room = norm(row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '');
         const candidates = row.map((value, ci) => ({ value: norm(value), ci })).filter(x =>
           x.value.length >= 3 && x.value.length <= 180 && !DAY.test(x.value) && !TIME.test(x.value) &&
@@ -169,9 +173,9 @@ export function extractGroupSubjects(book, group) {
         const subject = addSubject(raw);
         if (subject.length < 3) continue;
         const day = carriedDay;
-        const rowTime = norm(row.find(x => TIME.test(norm(x))) ?? '');
+        const rowTime = extractTime(row.find(x => TIME.test(norm(x))) ?? '');
         const previousRow = rows[ri - 1] ?? [];
-        const previousTime = norm(previousRow.find(x => TIME.test(norm(x))) ?? '');
+        const previousTime = extractTime(previousRow.find(x => TIME.test(norm(x))) ?? '');
         const isLowerWeekRow = hasPairedWeekRows && !rowTime && Boolean(previousTime);
         const time = rowTime || (isLowerWeekRow ? previousTime : '');
         const week_type = detectWeek(row[ci]) || detectWeek(cellLines.join(' ')) || columnWeeks.get(ci) || carriedWeek ||

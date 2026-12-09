@@ -266,7 +266,7 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
     <h3 className={lbl}>Расписание группы</h3>
     <div className="rounded-2xl border border-line bg-card p-4">
       {schedule?.schedule_group
-        ? <><div className="font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute} · {schedule.lessons.length} пар в расписании</div><p className="mt-2 text-xs text-muted">Пары на конкретную дату смотри в календаре — с учётом верхней и нижней недели.</p></>
+        ? <><div className="font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute} · {schedule.lessons.length} пар в расписании</div><p className="mt-2 text-xs text-muted">Пары на конкретную дату смотри в календаре — с учётом верхней/нижней недели и подгруппы.</p></>
         : <p className="text-sm text-muted">Администратор группы ещё не подключил расписание МИСИС.</p>}
     </div>
     {admin && <>
@@ -340,6 +340,7 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
   const todayKey = iso(new Date());
   const selectedDate = new Date(sel + 'T12:00:00');
   useEffect(() => setWeekOverride(null), [sel]);
+  useEffect(() => setSubgroupFilter('all'), [schedule?.schedule_group]);
   const academicWeekNumber = (date: Date) => { const startYear = date.getMonth() >= 8 ? date.getFullYear() : date.getFullYear() - 1; const start = Date.UTC(startYear, 8, 1); const current = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()); return Math.floor((current - start) / 604800000) + 1; };
   const weekType = weekOverride ?? (academicWeekNumber(selectedDate) % 2 ? 'upper' : 'lower');
     const weekdayIndex = (value: string) => {
