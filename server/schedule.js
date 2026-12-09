@@ -192,7 +192,179 @@ export async function refreshScheduleCatalog(pool) {
       catch (error) {
         await client.query(
           "INSERT INTO schedule_catalog_institutes (institute_name,status,error,updated_at) VALUES " +
-          INSTITUTES.map((_, i) => `(${i * 2 + 1},'error',${i * 2 + 2},now())`).join(',') +
+          INSTITUTES.map((_, i) => '(' + ' +
+          " ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
+          INSTITUTES.flatMap(name => [name, error?.message || 'Официальная страница расписания недоступна'])
+        );
+        return { refreshed: false, error: error?.message || 'Официальная страница расписания недоступна' };
+      }
+      const byName = new Map(links.map(item => [item.name, item]));
+      for (const instituteName of INSTITUTES) {
+        const item = byName.get(instituteName);
+        if (!item) {
+          await client.query(
+            "INSERT INTO schedule_catalog_institutes (institute_name,status,error,updated_at) VALUES ($1,'error',$2,now()) " +
+            "ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
+            [instituteName, 'На официальной странице не найдена ссылка на файл института']
+          );
+          continue;
+        }
+        try {
+          const book = await loadWorkbook(item.url);
+          const groups = extractGroups(book);
+          if (!groups.length) throw new Error('В файле не найдены учебные группы');
+          const parsedGroups = [];
+          for (const group of groups) {
+            const parsed = extractGroupSubjects(book, group);
+            parsedGroups.push({ group, subjects: parsed.subjects, lessons: parsed.lessons });
+          }
+          if (!parsedGroups.some(group => group.subjects.length || group.lessons.length)) {
+            throw new Error('Файл прочитан, но расписание групп не распознано');
+          }
+          await client.query('BEGIN');
+          await client.query(
+            "INSERT INTO schedule_catalog_institutes (institute_name,source_url,status,error,synced_at,group_count,updated_at) " +
+            "VALUES ($1,$2,'ready',NULL,now(),$3,now()) ON CONFLICT (institute_name) DO UPDATE SET " +
+            "source_url=EXCLUDED.source_url,status='ready',error=NULL,synced_at=now(),group_count=EXCLUDED.group_count,updated_at=now()",
+            [instituteName, item.url, parsedGroups.length]
+          );
+          await client.query('DELETE FROM schedule_catalog_groups WHERE institute_name=$1', [instituteName]);
+          for (const group of parsedGroups) {
+            await client.query(
+              "INSERT INTO schedule_catalog_groups (institute_name,group_code,subjects,lessons,updated_at) VALUES ($1,$2,$3::jsonb,$4::jsonb,now())",
+              [instituteName, group.group, JSON.stringify(group.subjects), JSON.stringify(group.lessons)]
+            );
+          }
+          await client.query('COMMIT');
+          workbookCache.delete(item.url);
+        } catch (error) {
+          workbookCache.delete(item.url);
+          await client.query('ROLLBACK').catch(() => {});
+          await client.query(
+            "INSERT INTO schedule_catalog_institutes (institute_name,source_url,status,error,updated_at) VALUES ($1,$2,'error',$3,now()) " +
+            "ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
+            [instituteName, item.url, error?.message || 'Неизвестная ошибка чтения файла']
+          );
+        }
+      }
+      return { refreshed: true };
+    } finally {
+      if (locked) await client.query("SELECT pg_advisory_unlock(hashtext($1))", ['misis-schedule-catalog-refresh']).catch(() => {});
+      client.release();
+    }
+  })().finally(() => { refreshPromise = null; });
+  return refreshPromise;
+}
+
+export async function getScheduleCatalog(pool) {
+  const institutes = await readCatalog(pool);
+  const lastAttempt = institutes.reduce((max, item) => Math.max(max, item.updated_at ? new Date(item.updated_at).getTime() : 0), 0);
+  const stale = !lastAttempt || Date.now() - lastAttempt > SIX_HOURS || institutes.some(item => item.status === 'pending');
+  if (stale) void refreshScheduleCatalog(pool).catch(error => console.error('Schedule catalog refresh failed:', error));
+  return { institutes, refreshing: Boolean(refreshPromise), stale };
+}
+
+export async function importGroupSchedule(pool, institute, group) {
+  const canonical = canonicalGroup(group);
+  const { rows } = await pool.query(
+    "SELECT i.source_url AS source,g.subjects,g.lessons FROM schedule_catalog_groups g " +
+    "JOIN schedule_catalog_institutes i USING (institute_name) " +
+    "WHERE g.institute_name=$1 AND g.group_code=$2",
+    [institute, canonical]
+  );
+  if (!rows.length) throw new Error('Группа не найдена в сохранённом каталоге. Возможно, обновление ещё не завершилось.');
+  const subjects = Array.isArray(rows[0].subjects) ? rows[0].subjects : [];
+  const lessons = Array.isArray(rows[0].lessons) ? rows[0].lessons : [];
+  if (!subjects.length || !lessons.length) throw new Error('Группа найдена, но занятия в её листе не распознаны. Старое расписание не изменено.');
+  return { institute, group: canonical, source: rows[0].source, subjects, lessons };
+}
+ + (i * 2 + 1) + ",'error'," + ' +
+          " ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
+          INSTITUTES.flatMap(name => [name, error?.message || 'Официальная страница расписания недоступна'])
+        );
+        return { refreshed: false, error: error?.message || 'Официальная страница расписания недоступна' };
+      }
+      const byName = new Map(links.map(item => [item.name, item]));
+      for (const instituteName of INSTITUTES) {
+        const item = byName.get(instituteName);
+        if (!item) {
+          await client.query(
+            "INSERT INTO schedule_catalog_institutes (institute_name,status,error,updated_at) VALUES ($1,'error',$2,now()) " +
+            "ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
+            [instituteName, 'На официальной странице не найдена ссылка на файл института']
+          );
+          continue;
+        }
+        try {
+          const book = await loadWorkbook(item.url);
+          const groups = extractGroups(book);
+          if (!groups.length) throw new Error('В файле не найдены учебные группы');
+          const parsedGroups = [];
+          for (const group of groups) {
+            const parsed = extractGroupSubjects(book, group);
+            parsedGroups.push({ group, subjects: parsed.subjects, lessons: parsed.lessons });
+          }
+          if (!parsedGroups.some(group => group.subjects.length || group.lessons.length)) {
+            throw new Error('Файл прочитан, но расписание групп не распознано');
+          }
+          await client.query('BEGIN');
+          await client.query(
+            "INSERT INTO schedule_catalog_institutes (institute_name,source_url,status,error,synced_at,group_count,updated_at) " +
+            "VALUES ($1,$2,'ready',NULL,now(),$3,now()) ON CONFLICT (institute_name) DO UPDATE SET " +
+            "source_url=EXCLUDED.source_url,status='ready',error=NULL,synced_at=now(),group_count=EXCLUDED.group_count,updated_at=now()",
+            [instituteName, item.url, parsedGroups.length]
+          );
+          await client.query('DELETE FROM schedule_catalog_groups WHERE institute_name=$1', [instituteName]);
+          for (const group of parsedGroups) {
+            await client.query(
+              "INSERT INTO schedule_catalog_groups (institute_name,group_code,subjects,lessons,updated_at) VALUES ($1,$2,$3::jsonb,$4::jsonb,now())",
+              [instituteName, group.group, JSON.stringify(group.subjects), JSON.stringify(group.lessons)]
+            );
+          }
+          await client.query('COMMIT');
+          workbookCache.delete(item.url);
+        } catch (error) {
+          workbookCache.delete(item.url);
+          await client.query('ROLLBACK').catch(() => {});
+          await client.query(
+            "INSERT INTO schedule_catalog_institutes (institute_name,source_url,status,error,updated_at) VALUES ($1,$2,'error',$3,now()) " +
+            "ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
+            [instituteName, item.url, error?.message || 'Неизвестная ошибка чтения файла']
+          );
+        }
+      }
+      return { refreshed: true };
+    } finally {
+      if (locked) await client.query("SELECT pg_advisory_unlock(hashtext($1))", ['misis-schedule-catalog-refresh']).catch(() => {});
+      client.release();
+    }
+  })().finally(() => { refreshPromise = null; });
+  return refreshPromise;
+}
+
+export async function getScheduleCatalog(pool) {
+  const institutes = await readCatalog(pool);
+  const lastAttempt = institutes.reduce((max, item) => Math.max(max, item.updated_at ? new Date(item.updated_at).getTime() : 0), 0);
+  const stale = !lastAttempt || Date.now() - lastAttempt > SIX_HOURS || institutes.some(item => item.status === 'pending');
+  if (stale) void refreshScheduleCatalog(pool).catch(error => console.error('Schedule catalog refresh failed:', error));
+  return { institutes, refreshing: Boolean(refreshPromise), stale };
+}
+
+export async function importGroupSchedule(pool, institute, group) {
+  const canonical = canonicalGroup(group);
+  const { rows } = await pool.query(
+    "SELECT i.source_url AS source,g.subjects,g.lessons FROM schedule_catalog_groups g " +
+    "JOIN schedule_catalog_institutes i USING (institute_name) " +
+    "WHERE g.institute_name=$1 AND g.group_code=$2",
+    [institute, canonical]
+  );
+  if (!rows.length) throw new Error('Группа не найдена в сохранённом каталоге. Возможно, обновление ещё не завершилось.');
+  const subjects = Array.isArray(rows[0].subjects) ? rows[0].subjects : [];
+  const lessons = Array.isArray(rows[0].lessons) ? rows[0].lessons : [];
+  if (!subjects.length || !lessons.length) throw new Error('Группа найдена, но занятия в её листе не распознаны. Старое расписание не изменено.');
+  return { institute, group: canonical, source: rows[0].source, subjects, lessons };
+}
+ + (i * 2 + 2) + ',now())').join(',') +
           " ON CONFLICT (institute_name) DO UPDATE SET status='error',error=EXCLUDED.error,updated_at=now()",
           INSTITUTES.flatMap(name => [name, error?.message || 'Официальная страница расписания недоступна'])
         );
