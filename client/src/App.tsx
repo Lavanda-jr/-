@@ -418,7 +418,7 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
         }} className="mt-3 text-sm text-red-500 disabled:opacity-50">{deletingGroup ? 'Удаляю…' : 'Удалить группу'}</button>
         {groupError && <p className="mt-2 text-sm text-red-500">{groupError}</p>}
       </div>
-    </details>
+    </details>}
   </div>;
 }
 
