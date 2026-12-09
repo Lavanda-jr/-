@@ -236,7 +236,7 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
       setInstitute(result.institute);
       setGroupSearch(groupCode);
       setShowGroupPicker(false);
-      setScheduleMessage(`Расписание группы ${result.group} подключено: ${result.lessons_imported} пар.`);
+      setScheduleMessage(`Расписание группы ${result.group} подключено.`);
     } catch (e: any) { setScheduleError(e.message); }
     finally { setScheduleBusy(false); }
   };
