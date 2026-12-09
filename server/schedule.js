@@ -118,15 +118,14 @@ function extractGroupSubjects(book, group) {
 export async function getScheduleCatalog() {
   if (catalogCache.data && Date.now() - catalogCache.at < 10 * 60 * 1000) return catalogCache.data;
   const links = await officialLinks();
-  const institutes = [];
-  for (const item of links) {
+  const institutes = await Promise.all(links.map(async item => {
     try {
       const book = await loadWorkbook(item.url);
-      institutes.push({ name: item.name, groups: extractGroups(book), source: item.url });
-    } catch (error) {
-      institutes.push({ name: item.name, groups: [], error: 'Файл пока не удалось прочитать' });
+      return { name: item.name, groups: extractGroups(book), source: item.url };
+    } catch {
+      return { name: item.name, groups: [], error: 'Файл пока не удалось прочитать' };
     }
-  }
+  }));
   catalogCache = { at: Date.now(), data: institutes };
   return institutes;
 }
