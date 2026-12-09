@@ -161,7 +161,8 @@ app.use('/api', inGroup);
 app.get('/api/notifications', wrap(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, homework_id, type, title, body, created_at, scheduled_at, read_at, created_by, broadcast_id
-     FROM notifications WHERE (group_id=$2 AND user_id=$1) OR (type='custom_reminder' AND user_id=$1 AND created_by=user_id AND broadcast_id IS NULL)
+     FROM notifications WHERE ((group_id=$2 AND user_id=$1) OR (type='custom_reminder' AND user_id=$1 AND created_by=user_id AND broadcast_id IS NULL))
+       AND (type <> 'group_event' OR hidden_at IS NULL)
      ORDER BY CASE WHEN type='custom_reminder' AND scheduled_at > now() THEN 0 ELSE 1 END,
               COALESCE(scheduled_at, created_at) DESC LIMIT 200`,
     [req.user.id, req.gid]
@@ -210,6 +211,7 @@ app.get('/api/events', wrap(async (req, res) => {
     `SELECT id, title, body, scheduled_at, created_at, read_at
      FROM notifications
      WHERE group_id=$1 AND user_id=$2 AND type='group_event'
+       AND hidden_at IS NULL
        AND scheduled_at >= ($3::date - interval '1 day')
        AND scheduled_at < ($4::date + interval '2 day')
      ORDER BY scheduled_at, id`,
@@ -234,6 +236,29 @@ app.post('/api/events', adminOnly, wrap(async (req, res) => {
     [req.gid, req.user.id, broadcastId, data.title, data.body, scheduled]
   );
   res.status(201).json({ created: rows.length, scheduled_at: scheduled.toISOString() });
+}));
+
+app.patch('/api/events/:id/hide', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное событие' });
+  const result = await pool.query(
+    "UPDATE notifications SET hidden_at=now(), read_at=COALESCE(read_at,now()) WHERE id=$1 AND group_id=$2 AND user_id=$3 AND type='group_event'",
+    [id, req.gid, req.user.id]
+  );
+  if (!result.rowCount) return res.status(404).json({ error: 'Событие не найдено' });
+  res.json({ ok: true });
+}));
+app.delete('/api/events/:id', adminOnly, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное событие' });
+  const result = await pool.query(
+    `DELETE FROM notifications
+     WHERE group_id=$1 AND type='group_event'
+       AND (id=$2 OR broadcast_id=(SELECT broadcast_id FROM notifications WHERE id=$2 AND group_id=$1 AND type='group_event'))`,
+    [req.gid, id]
+  );
+  if (!result.rowCount) return res.status(404).json({ error: 'Событие не найдено' });
+  res.status(204).end();
 }));
 
 app.patch('/api/notifications/read-all', wrap(async (req, res) => {
@@ -285,7 +310,7 @@ async function notifyGroup({ groupId, actorId, homeworkId, type, title, body }) 
 }
 
 app.get('/api/subjects', wrap(async (req, res) =>
-  res.json((await pool.query('SELECT id, name FROM subjects WHERE group_id=$1 ORDER BY name', [req.gid])).rows)));
+  res.json((await pool.query(`SELECT s.id, s.name FROM subjects s WHERE s.group_id=$1 AND (s.source='manual' OR EXISTS (SELECT 1 FROM homework h WHERE h.subject_id=s.id)) ORDER BY s.name`, [req.gid])).rows)));
 
 const SELECT = `SELECT h.*, s.name AS subject_name, COALESCE(u.display_name, u.first_name) AS author
   FROM homework h JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by`;
@@ -418,12 +443,14 @@ app.get('/api/schedule/current', wrap(async (req, res) => {
         const client = await pool.connect();
         try {
           await client.query('BEGIN');
-          for (const name of parsed.subjects) {
-            await client.query(
-              'INSERT INTO subjects (name, created_by, group_id) VALUES ($1,$2,$3) ON CONFLICT (group_id, name) DO NOTHING',
-              [name, req.user.id, req.gid]
-            );
-          }
+          await client.query(
+            "UPDATE subjects SET source='schedule' WHERE group_id=$1 AND name = ANY($2::text[])",
+            [req.gid, parsed.subjects]
+          );
+          await client.query(
+            "DELETE FROM subjects s WHERE s.group_id=$1 AND s.source='schedule' AND NOT EXISTS (SELECT 1 FROM homework h WHERE h.subject_id=s.id)",
+            [req.gid]
+          );
           await client.query('DELETE FROM schedule_lessons WHERE group_id=$1', [req.gid]);
           for (const lesson of parsed.lessons) {
             await client.query(
@@ -463,13 +490,14 @@ app.post('/api/schedule/import', adminOnly, wrap(async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    for (const name of parsed.subjects) {
-      await client.query(
-        `INSERT INTO subjects (name, created_by, group_id) VALUES ($1,$2,$3)
-         ON CONFLICT (group_id, name) DO NOTHING`,
-        [name, req.user.id, req.gid]
-      );
-    }
+    await client.query(
+      "UPDATE subjects SET source='schedule' WHERE group_id=$1 AND name = ANY($2::text[])",
+      [req.gid, parsed.subjects]
+    );
+    await client.query(
+      "DELETE FROM subjects s WHERE s.group_id=$1 AND s.source='schedule' AND NOT EXISTS (SELECT 1 FROM homework h WHERE h.subject_id=s.id)",
+      [req.gid]
+    );
     await client.query('DELETE FROM schedule_lessons WHERE group_id=$1', [req.gid]);
     for (const lesson of parsed.lessons) {
       await client.query(

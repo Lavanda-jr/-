@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS memberships (
   PRIMARY KEY (group_id, user_id)
 );
 ALTER TABLE subjects ADD COLUMN IF NOT EXISTS group_id INT REFERENCES groups(id) ON DELETE CASCADE;
+ALTER TABLE subjects ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual';
 ALTER TABLE homework ADD COLUMN IF NOT EXISTS group_id INT REFERENCES groups(id) ON DELETE CASCADE;
 ALTER TABLE subjects DROP CONSTRAINT IF EXISTS subjects_name_key;
 CREATE UNIQUE INDEX IF NOT EXISTS subjects_group_name ON subjects(group_id, name);
@@ -116,6 +117,7 @@ ALTER TABLE schedule_lessons ADD COLUMN IF NOT EXISTS subgroup TEXT NOT NULL DEF
 CREATE INDEX IF NOT EXISTS schedule_lessons_group ON schedule_lessons(group_id, weekday, time_label);
 
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS broadcast_id UUID;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS notifications_broadcast ON notifications(broadcast_id) WHERE broadcast_id IS NOT NULL;
 
 

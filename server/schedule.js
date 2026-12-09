@@ -45,6 +45,17 @@ const extractTime = value => {
   const match = norm(value).match(/(?:с\s*)?(\d{1,2}[:.]\d{2})(?::\d{2})?\s*(?:[-–—]|до)\s*(\d{1,2}[:.]\d{2})(?::\d{2})?/i);
   return match ? match[1].replace('.', ':') + ' - ' + match[2].replace('.', ':') : '';
 };
+const timeForColumn = (row, column) => {
+  let bestIndex = -1, bestDistance = Infinity;
+  row.forEach((value, index) => {
+    if (!TIME.test(norm(value))) return;
+    const distance = Math.abs(index - column);
+    if (distance < bestDistance || (distance === bestDistance && index < column)) {
+      bestIndex = index; bestDistance = distance;
+    }
+  });
+  return bestIndex < 0 ? '' : extractTime(row[bestIndex]);
+};
 const detectWeek = value => {
   const text = norm(value).toLowerCase().replace(/ё/g, 'е');
   const upper = /верхн|числител|нечетн|odd|1\s*[-яй]?\s*недел/.test(text);
@@ -156,9 +167,9 @@ export function extractGroupSubjects(book, group) {
     // first row = upper week, second row = lower week; time is merged vertically.
     const hasPairedWeekRows = rows.some((row, ri) => {
       const next = rows[ri + 1];
-      return row.some(cell => TIME.test(norm(cell))) && next &&
-        !next.some(cell => TIME.test(norm(cell))) &&
-        groupColumns.some(ci => norm(next[ci]));
+      return Boolean(next) && groupColumns.some(ci =>
+        Boolean(timeForColumn(row, ci)) && !timeForColumn(next, ci) && Boolean(norm(next[ci]))
+      );
     });
     for (let ri = groupRow + 1; ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
@@ -174,13 +185,15 @@ export function extractGroupSubjects(book, group) {
         const subject = addSubject(raw);
         if (subject.length < 3) continue;
         const day = carriedDay;
-        const rowTime = extractTime(row.find(x => TIME.test(norm(x))) ?? '');
+        const rowTime = timeForColumn(row, ci);
         const previousRow = rows[ri - 1] ?? [];
-        const previousTime = extractTime(previousRow.find(x => TIME.test(norm(x))) ?? '');
+        const previousTime = timeForColumn(previousRow, ci);
         const isLowerWeekRow = hasPairedWeekRows && !rowTime && Boolean(previousTime);
         const time = extractTime(raw) || rowTime || (isLowerWeekRow ? previousTime : '');
-        const week_type = detectWeek(row[ci]) || detectWeek(cellLines.join(' ')) || columnWeeks.get(ci) || carriedWeek ||
-          (hasPairedWeekRows ? rowTime ? 'upper' : isLowerWeekRow ? 'lower' : 'both' : 'both');
+        const explicitWeek = detectWeek(row[ci]) || detectWeek(cellLines.join(' ')) || columnWeeks.get(ci);
+        const week_type = explicitWeek || (hasPairedWeekRows
+          ? rowTime ? 'upper' : isLowerWeekRow ? 'lower' : 'both'
+          : carriedWeek || 'both');
         const lesson_type = detectLessonType([row[ci], ...cellLines.slice(1)].join(' '));
         const subgroupHeader = norm((rows[groupRow + 1] ?? [])[ci]);
         const subgroup = /^[12]$/.test(subgroupHeader) ? subgroupHeader : 'both';

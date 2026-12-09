@@ -28,6 +28,16 @@ const label = (s: string) => {
   return new Date(s + 'T00:00').toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long' });
 };
 const haptic = (t: 'success' | 'error') => tg?.HapticFeedback?.notificationOccurred(t);
+const SUBJECT_LABELS: Record<string, string> = {
+  'Теоретическая экономика и история экономической науки': 'Теор. экономика',
+  'Информационные технологии в экономике': 'ИТ в экономике',
+  'Основы российской государственности': 'ОРГ',
+  'Безопасность жизнедеятельности': 'БЖД',
+  'Физическая культура и спорт': 'Физкультура',
+  'Финансовая математика': 'Фин. математика',
+  'Иностранный язык': 'Иностр. язык',
+};
+const subjectLabel = (name: string) => SUBJECT_LABELS[name] ?? name;
 
 function List({ items, onOpen }: { items: HW[]; onOpen: (h: HW) => void }) {
   if (!items.length) return <p className="py-16 text-center text-muted">Заданий нет</p>;
@@ -38,7 +48,7 @@ function List({ items, onOpen }: { items: HW[]; onOpen: (h: HW) => void }) {
       <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
         {hs.map(h => (
           <button key={h.id} onClick={() => onOpen(h)} className="block w-full px-4 py-3 text-left active:bg-line/60">
-            <div><span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">{h.subject_name}</span></div>
+            <div><span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">{subjectLabel(h.subject_name)}</span></div>
             <div className="mt-0.5 line-clamp-2 text-[15px] leading-snug">{h.description}</div>
             {h.progress_status && <div className={`mt-2 text-xs font-medium ${h.progress_status === 'done' ? 'text-emerald-600' : 'text-amber-600'}`}>{PROGRESS_LABEL[h.progress_status]}</div>}
           </button>))}
@@ -58,7 +68,7 @@ function All({ subjects, onOpen, onCreate, rev }: { subjects: Subject[]; onOpen:
     <input value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск" className="mb-3 w-full rounded-xl border border-line bg-card px-4 py-2.5 outline-none focus:border-accent" />
     <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1">
       {[{ id: 0, name: 'Все' }, ...subjects].map(s => (
-        <button key={s.id} onClick={() => setSub(s.id)} className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm ${sub === s.id ? 'border-accent bg-accent text-white' : 'border-line bg-card text-muted'}`}>{s.name}</button>))}
+        <button key={s.id} onClick={() => setSub(s.id)} className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm ${sub === s.id ? 'border-accent bg-accent text-white' : 'border-line bg-card text-muted'}`}>{subjectLabel(s.name)}</button>))}
     </div>
     <div className="mb-6 flex min-h-10 items-center gap-3 text-sm text-muted">
       <label className="flex items-center gap-2">Начиная с <input type="date" value={from} onChange={e => setFrom(e.target.value || addDays(0))} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" /></label>
@@ -106,11 +116,11 @@ function Form({ subjects, initial, defaultDate, onDone }: { subjects: Subject[];
       <label className="block text-sm font-medium">Предмет</label>
       <input value={subjectSearch} onChange={e => setSubjectSearch(e.target.value)} placeholder="Найти предмет…" className={field} />
       <div className="max-h-44 space-y-1 overflow-y-auto rounded-xl border border-line bg-card p-1">
-        {filteredSubjects.map(s => <button type="button" key={s.id} onClick={() => { setSid(String(s.id)); setNewName(''); }} className={`block w-full rounded-lg px-3 py-2.5 text-left text-sm ${sid === String(s.id) ? 'bg-accent text-white' : 'active:bg-line/60'}`}>{s.name}</button>)}
+        {filteredSubjects.map(s => <button type="button" key={s.id} onClick={() => { setSid(String(s.id)); setNewName(''); }} className={`block w-full rounded-lg px-3 py-2.5 text-left text-sm ${sid === String(s.id) ? 'bg-accent text-white' : 'active:bg-line/60'}`}>{subjectLabel(s.name)}</button>)}
         {!filteredSubjects.length && <p className="px-3 py-2 text-sm text-muted">{availableSubjects.length ? 'Предмет не найден' : 'Предметы группы ещё не загружены'}</p>}
       </div>
       <button type="button" onClick={() => { setSid('__new'); setNewName(subjectSearch.trim()); }} className={`w-full rounded-xl border px-3 py-2.5 text-left text-sm ${sid === '__new' ? 'border-accent bg-accent/10 text-accent' : 'border-line text-accent'}`}>＋ Новый предмет</button>
-      {sid && sid !== '__new' && <p className="text-xs text-accent">Выбрано: {availableSubjects.find(s => String(s.id) === sid)?.name || 'предмет'}</p>}
+      {sid && sid !== '__new' && <p className="text-xs text-accent">Выбрано: {subjectLabel(availableSubjects.find(s => String(s.id) === sid)?.name || 'предмет')}</p>}
       {sid === '__new' && <input autoFocus value={newName} onChange={e => setNewName(e.target.value)} placeholder="Название нового предмета" maxLength={80} className={field} />}
     </section>
     <input type="date" value={date} onChange={e => setDate(e.target.value)} className={field} />
@@ -147,7 +157,7 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
   const can = role !== 'member' || String(h.created_by) === String(me.id);
   const del = () => tg?.showConfirm('Удалить задание?', async (ok: boolean) => { if (ok) { await api(`/homework/${h.id}`, { method: 'DELETE' }); onDeleted(); } });
   return <div className="fade">
-    <div className="text-sm font-medium text-accent">{h.subject_name}</div>
+    <div className="text-sm font-medium text-accent">{subjectLabel(h.subject_name)}</div>
     <h1 className="mt-1 text-2xl font-semibold tracking-tight">{label(h.due_date)}</h1>
     <p className="mt-5 whitespace-pre-wrap text-[17px] leading-relaxed">{h.description}</p>
     {h.teacher && <p className="mt-5 text-sm text-muted">Преподаватель: {h.teacher}</p>}
@@ -181,7 +191,7 @@ const box = 'divide-y divide-line overflow-hidden rounded-2xl border border-line
 function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupChange }: { me: User; groups: Group[]; g: Group; bot: string | null; onPick: (g: Group) => void; onAdd: () => void; onProfileChange: (u: User) => void; onGroupChange: (g: Group) => void }) {
   const [code, setCode] = useState(''), [members, setMembers] = useState<Member[]>([]);
   const [nickname, setNickname] = useState(me.display_name ?? ''), [groupName, setGroupName] = useState(g.name);
-  const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [catalogLoading, setCatalogLoading] = useState(false), [catalogRefreshing, setCatalogRefreshing] = useState(false), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState('');
+  const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [catalogLoading, setCatalogLoading] = useState(false), [catalogRefreshing, setCatalogRefreshing] = useState(false), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState(''), [showGroupPicker, setShowGroupPicker] = useState(false);
   const [schedule, setSchedule] = useState<ScheduleState | null>(null), [scheduleBusy, setScheduleBusy] = useState(false), [scheduleError, setScheduleError] = useState(''), [scheduleMessage, setScheduleMessage] = useState('');
   const [profileError, setProfileError] = useState(''), [groupError, setGroupError] = useState('');
   useEffect(() => { setNickname(me.display_name ?? ''); }, [me.display_name]);
@@ -196,7 +206,7 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
   };
   const admin = g.role === 'admin';
   useEffect(() => {
-    api<ScheduleState>('/schedule/current').then(setSchedule).catch(() => {});
+    api<ScheduleState>('/schedule/current').then(current => { setSchedule(current); setInstitute(current.schedule_institute ?? ''); setGroupSearch(current.schedule_group ?? ''); setShowGroupPicker(!current.schedule_group); }).catch(() => {});
     if (!admin) { setCatalog([]); setCatalogLoading(false); return; }
     let active = true;
     setCatalogLoading(true); setScheduleError('');
@@ -223,8 +233,10 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
       });
       const current = await api<ScheduleState>('/schedule/current');
       setSchedule(current);
-      setScheduleMessage(`Импортирована группа ${result.group}: ${result.subjects_imported} предметов, ${result.lessons_imported} пар.`);
-      setGroupSearch('');
+      setInstitute(result.institute);
+      setGroupSearch(groupCode);
+      setShowGroupPicker(false);
+      setScheduleMessage(`Расписание группы ${result.group} подключено: ${result.lessons_imported} пар.`);
     } catch (e: any) { setScheduleError(e.message); }
     finally { setScheduleBusy(false); }
   };
@@ -266,31 +278,41 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
     <h3 className={lbl}>Расписание группы</h3>
     <div className="rounded-2xl border border-line bg-card p-4">
       {schedule?.schedule_group
-        ? <><div className="font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute} · {schedule.lessons.length} пар в расписании</div><p className="mt-2 text-xs text-muted">Пары на конкретную дату смотри в календаре — с учётом верхней/нижней недели и подгруппы.</p></>
+        ? <><div className="font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute}</div><p className="mt-2 text-xs text-muted">Пары на конкретную дату смотри в календаре — с учётом недели и подгруппы.</p></>
         : <p className="text-sm text-muted">Администратор группы ещё не подключил расписание МИСИС.</p>}
     </div>
     {admin && <>
       <details className="mt-5 rounded-2xl border border-line bg-card">
         <summary className="cursor-pointer list-none px-4 py-4 font-medium">Настройка расписания МИСИС <span className="float-right text-muted">⌄</span></summary>
         <div className="border-t border-line p-4">
-        {schedule?.schedule_group
-          ? <div className="mb-3 rounded-xl bg-accent/5 p-3"><div className="text-sm font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute} · {schedule.lessons.length} распознанных пар</div>{schedule.schedule_synced_at && <div className="mt-1 text-xs text-muted">Обновлено: {new Date(schedule.schedule_synced_at).toLocaleString('ru-RU')}</div>}</div>
-          : <p className="mb-3 text-sm text-muted">Учебная группа ещё не привязана. Выбери институт и найди свою группу в каталоге.</p>}
-        <label className="mb-1 block text-xs text-muted">Институт</label>
-        {catalogLoading
-          ? <div className="rounded-xl bg-bg px-3 py-4 text-sm text-muted">Подключаю сохранённый каталог расписания…</div>
-          : <><select value={institute} onChange={e => { setInstitute(e.target.value); setGroupSearch(''); }} className={field + ' mb-3'}>
-            <option value="">Сначала выбери институт</option>
-            {catalog.map(item => <option key={item.name} value={item.name}>{item.name}{item.status === 'error' ? ' · ошибка обновления' : ` · ${item.groups.length} групп`}</option>)}
-          </select>
-          <input value={groupSearch} onChange={e => setGroupSearch(e.target.value)} disabled={!institute} placeholder={institute ? 'Найти группу по коду…' : 'Сначала выбери институт'} className={field + ' mb-2 disabled:opacity-50'} />
-          <div className="max-h-52 overflow-y-auto rounded-xl border border-line">
-          {!institute ? <p className="p-3 text-sm text-muted">Выбери институт, затем введи код своей учебной группы.</p>
-            : !selectedInstitute?.groups.length ? <p className="p-3 text-sm text-muted">{selectedInstitute?.error || (catalogRefreshing ? 'Каталог этого института обновляется…' : 'В сохранённом каталоге пока нет групп')}</p>
-            : !filteredGroups.length ? <p className="p-3 text-sm text-muted">Ничего не найдено</p>
-            : filteredGroups.map(code => <button key={code} disabled={scheduleBusy} onClick={() => importSchedule(code)} className={`block w-full border-b border-line px-3 py-2.5 text-left text-sm last:border-0 disabled:opacity-50 ${schedule?.schedule_group === code ? 'bg-accent/10 text-accent font-medium' : ''}`}>{code}{schedule?.schedule_group === code ? ' · выбрана' : ''}</button>)}
-          </div></>}
-        <p className="mt-2 text-xs text-muted">Показываю до 100 совпадений. Предметы из Excel добавляются в список предметов группы; существующие задания не удаляются.</p>
+        {schedule?.schedule_group && !showGroupPicker
+          ? <div className="mb-3 rounded-xl bg-accent/5 p-3">
+              <div className="text-sm font-medium">{schedule.schedule_group}</div>
+              <div className="mt-1 text-xs text-muted">{schedule.schedule_institute}</div>
+              {schedule.schedule_synced_at && <div className="mt-1 text-xs text-muted">Обновлено: {new Date(schedule.schedule_synced_at).toLocaleDateString('ru-RU')}</div>}
+              <button onClick={() => { setShowGroupPicker(true); setInstitute(schedule.schedule_institute ?? ''); setGroupSearch(''); }} className="mt-3 text-sm font-medium text-accent">Изменить учебную группу</button>
+            </div>
+          : <div className="mb-3 rounded-xl bg-bg p-3 text-sm text-muted">
+              {schedule?.schedule_group ? 'Выбери другую группу из каталога.' : 'Учебная группа ещё не привязана. Выбери институт и найди свою группу.'}
+            </div>}
+        {(!schedule?.schedule_group || showGroupPicker) && <>
+          <label className="mb-1 block text-xs text-muted">Институт</label>
+          {catalogLoading
+            ? <div className="rounded-xl bg-bg px-3 py-4 text-sm text-muted">Подключаю сохранённый каталог расписания…</div>
+            : <><select value={institute} onChange={e => { setInstitute(e.target.value); setGroupSearch(''); }} className={field + ' mb-3'}>
+              <option value="">Сначала выбери институт</option>
+              {catalog.map(item => <option key={item.name} value={item.name}>{item.name}{item.status === 'error' ? ' · ошибка обновления' : ` · ${item.groups.length} групп`}</option>)}
+            </select>
+            <input value={groupSearch} onChange={e => setGroupSearch(e.target.value)} disabled={!institute} placeholder={institute ? 'Найти группу по коду…' : 'Сначала выбери институт'} className={field + ' mb-2 disabled:opacity-50'} />
+            <div className="max-h-52 overflow-y-auto rounded-xl border border-line">
+            {!institute ? <p className="p-3 text-sm text-muted">Выбери институт, затем введи код своей учебной группы.</p>
+              : !selectedInstitute?.groups.length ? <p className="p-3 text-sm text-muted">{selectedInstitute?.error || (catalogRefreshing ? 'Каталог этого института обновляется…' : 'В сохранённом каталоге пока нет групп')}</p>
+              : !filteredGroups.length ? <p className="p-3 text-sm text-muted">Ничего не найдено</p>
+              : filteredGroups.map(code => <button key={code} disabled={scheduleBusy} onClick={() => importSchedule(code)} className={`block w-full border-b border-line px-3 py-2.5 text-left text-sm last:border-0 disabled:opacity-50 ${schedule?.schedule_group === code ? 'bg-accent/10 text-accent font-medium' : ''}`}>{code}{schedule?.schedule_group === code ? ' · выбрана' : ''}</button>)}
+            </div></>}
+          {schedule?.schedule_group && <button onClick={() => setShowGroupPicker(false)} className="mt-2 text-sm text-muted">Отмена</button>}
+        </>}
+        <p className="mt-2 text-xs text-muted">Расписание загружается отдельно. Список предметов для заданий не засоряется названиями из Excel.</p>
         {catalogRefreshing && <p className="mt-2 text-xs text-muted">Каталог обновляется в фоне. Существующие данные остаются доступны.</p>}{scheduleBusy && <p className="mt-2 text-sm text-muted">Подключаю сохранённое расписание…</p>}
         {scheduleMessage && <p className="mt-2 text-sm text-emerald-600">{scheduleMessage}</p>}
         {scheduleError && <p className="mt-2 text-sm text-red-500">{scheduleError}</p>}
@@ -324,6 +346,7 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
   const [sel, setSel] = useState(iso(new Date())), [items, setItems] = useState<HW[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [schedule, setSchedule] = useState<ScheduleState | null>(null);
+  const [eventError, setEventError] = useState('');
   const [weekOverride, setWeekOverride] = useState<'upper' | 'lower' | null>(null);
   const [subgroupFilter, setSubgroupFilter] = useState<'all' | '1' | '2'>('all');
   useEffect(() => {
@@ -342,7 +365,8 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
   useEffect(() => setWeekOverride(null), [sel]);
   useEffect(() => setSubgroupFilter('all'), [schedule?.schedule_group]);
   const academicWeekNumber = (date: Date) => { const startYear = date.getMonth() >= 8 ? date.getFullYear() : date.getFullYear() - 1; const start = Date.UTC(startYear, 8, 1); const current = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()); return Math.floor((current - start) / 604800000) + 1; };
-  const weekType = weekOverride ?? (academicWeekNumber(selectedDate) % 2 ? 'upper' : 'lower');
+  // In MISIS the first academic week is lower; parity flips each Monday.
+  const weekType = weekOverride ?? (academicWeekNumber(selectedDate) % 2 === 0 ? 'upper' : 'lower');
     const weekdayIndex = (value: string) => {
     const v = value.toLowerCase().replace(/ё/g, 'е').replace(/\./g, '').trim();
     const names = [['вс','воскресенье'],['пн','понедельник'],['вт','вторник'],['ср','среда'],['чт','четверг'],['пт','пятница'],['сб','суббота']];
@@ -352,6 +376,20 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
     .sort((a,b) => a.time_label.localeCompare(b.time_label, 'ru', { numeric: true }));
   const dayItems = items.filter(h => h.due_date === sel);
   const dayEvents = events.filter(event => iso(new Date(event.scheduled_at)) === sel);
+  const hideEvent = async (id: string) => {
+    try { await api('/events/' + id + '/hide', { method: 'PATCH' }); setEvents(prev => prev.filter(x => x.id !== id)); setEventError(''); }
+    catch (e: any) { setEventError(e.message); }
+  };
+  const deleteEvent = async (id: string) => {
+    if (!isAdmin) return;
+    const remove = async (ok: boolean) => {
+      if (!ok) return;
+      try { await api('/events/' + id, { method: 'DELETE' }); setEvents(prev => prev.filter(x => x.id !== id)); setEventError(''); }
+      catch (e: any) { setEventError(e.message); }
+    };
+    if (tg?.showConfirm) tg.showConfirm('Удалить событие у всех участников?', remove);
+    else remove(window.confirm('Удалить событие у всех участников?'));
+  };
   return <div className="fade">
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-3xl font-semibold tracking-tight first-letter:uppercase">{m.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</h1>
@@ -363,7 +401,7 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-emerald-500'}`} />}
-            {schedule?.lessons.some(lesson => weekdayIndex(lesson.weekday) === new Date(key(d) + 'T12:00:00').getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === (academicWeekNumber(new Date(key(d) + 'T12:00:00')) % 2 ? 'upper' : 'lower')) && (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/70' : 'bg-sky-500'}`} />}
+            {schedule?.lessons.some(lesson => weekdayIndex(lesson.weekday) === new Date(key(d) + 'T12:00:00').getDay() && (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === (academicWeekNumber(new Date(key(d) + 'T12:00:00')) % 2 === 0 ? 'upper' : 'lower')) && (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/70' : 'bg-sky-500'}`} />}
           </span>
         </button>))}</div>
       <div className="mt-6">
@@ -391,9 +429,14 @@ function Cal({ onOpen, onCreateHomework, onCreateEvent, isAdmin, rev }: { onOpen
             {(lesson.teacher || lesson.room) && <div className="mt-1 text-xs text-muted">{[lesson.teacher, lesson.room].filter(Boolean).join(' · ')}</div>}
           </div>)}</div>
         </section>}
+        {eventError && <p className="mb-2 text-sm text-red-500">{eventError}</p>}
         {dayEvents.map(event => <div key={event.id} className="mb-3 rounded-2xl border border-line bg-card p-4">
           <div className="text-xs font-medium text-emerald-600">СОБЫТИЕ · {new Date(event.scheduled_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
           <div className="mt-1 font-medium">{event.title}</div>{event.body && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{event.body}</p>}
+          <div className="mt-3 flex items-center justify-end gap-4 text-xs">
+            <button onClick={() => hideEvent(event.id)} className="text-muted">Скрыть у себя</button>
+            {isAdmin && <button onClick={() => deleteEvent(event.id)} className="text-red-500">Удалить у всех</button>}
+          </div>
         </div>)}
         {dayItems.length > 0 && <List items={dayItems} onOpen={onOpen} />}
         {dayLessons.length === 0 && dayEvents.length === 0 && dayItems.length === 0 && <p className="py-10 text-center text-sm text-muted">На эту дату пока нет пар, событий и заданий.</p>}
@@ -541,18 +584,35 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
     {loading ? <p className="py-12 text-center text-muted">Загрузка…</p>
       : !visibleItems.length ? <div className="py-16 text-center text-muted"><div className="mb-3 flex justify-center text-muted"><Ico><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></Ico></div>{filter==='reminders'?'Напоминаний пока нет':'Событий пока нет'}</div>
       : <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
-        {visibleItems.map(item => <button key={item.id} onClick={() => openItem(item)}
-          className={`block w-full px-4 py-4 text-left ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
-          <div className="flex items-start gap-3">
-            <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at || (item.type === 'custom_reminder' && item.scheduled_at && new Date(item.scheduled_at)>new Date()) ? 'bg-transparent' : 'bg-accent'}`} />
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">{item.title}</span>
-              <span className="mt-1 block text-sm text-muted">{item.body || (item.type==='custom_reminder'?(item.created_by && String(item.created_by)!==userId?'Напоминание от администратора':isAdmin?'Напоминание для группы':'Личное напоминание'):'')}</span>
-              <span className="mt-2 block text-xs text-muted">{item.type === 'custom_reminder' && item.scheduled_at ? (new Date(item.scheduled_at)>new Date()?'Запланировано на ':'Напомнить: ') : ''}{new Date(item.scheduled_at || item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-              {item.type==='custom_reminder' && (!item.created_by || String(item.created_by)===userId) && <span className="mt-1 block text-xs text-accent">Открыть и изменить →</span>}
-            </span>
-          </div>
-        </button>)}
+        {visibleItems.map(item => item.type === 'group_event'
+          ? <div key={item.id} className={`px-4 py-4 ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
+              <button onClick={() => markRead(item.id)} className="block w-full text-left">
+                <div className="flex items-start gap-3">
+                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at ? 'bg-transparent' : 'bg-accent'}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{item.title}</span>
+                    {item.body && <span className="mt-1 block text-sm text-muted">{item.body}</span>}
+                    <span className="mt-2 block text-xs text-muted">{new Date(item.scheduled_at || item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{item.scheduled_at && new Date(item.scheduled_at) < new Date() ? ' · прошло' : ''}</span>
+                  </span>
+                </div>
+              </button>
+              <div className="mt-3 flex justify-end gap-4 text-xs">
+                <button onClick={async () => { try { await api('/events/' + item.id + '/hide', { method: 'PATCH' }); setItems(prev => prev.filter(x => x.id !== item.id)); } catch (e: any) { setError(e.message); } }} className="text-muted">Скрыть у себя</button>
+                {isAdmin && <button onClick={async () => { if (!confirm('Удалить событие у всех участников?')) return; try { await api('/events/' + item.id, { method: 'DELETE' }); setItems(prev => prev.filter(x => x.id !== item.id)); } catch (e: any) { setError(e.message); } }} className="text-red-500">Удалить у всех</button>}
+              </div>
+            </div>
+          : <button key={item.id} onClick={() => openItem(item)}
+              className={`block w-full px-4 py-4 text-left ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
+              <div className="flex items-start gap-3">
+                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at || (item.type === 'custom_reminder' && item.scheduled_at && new Date(item.scheduled_at)>new Date()) ? 'bg-transparent' : 'bg-accent'}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{item.title}</span>
+                  <span className="mt-1 block text-sm text-muted">{item.body || (item.type==='custom_reminder'?(item.created_by && String(item.created_by)!==userId?'Напоминание от администратора':isAdmin?'Напоминание для группы':'Личное напоминание'):'')}</span>
+                  <span className="mt-2 block text-xs text-muted">{item.type === 'custom_reminder' && item.scheduled_at ? (new Date(item.scheduled_at)>new Date()?'Запланировано на ':'Напомнить: ') : ''}{new Date(item.scheduled_at || item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                  {item.type==='custom_reminder' && (!item.created_by || String(item.created_by)===userId) && <span className="mt-1 block text-xs text-accent">Открыть и изменить →</span>}
+                </span>
+              </div>
+            </button>)}
       </div>}
   </div>;
 }
