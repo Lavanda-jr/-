@@ -72,7 +72,7 @@ function extractGroups(book) {
   return [...found].sort((a,b) => a.localeCompare(b, 'ru'));
 }
 
-const DAY = /^(пн|понедельник|вт|вторник|ср|среда|чт|четверг|пт|пятница|сб|суббота|вс|воскресенье)$/i;
+const DAY = /^(пн\\.?|понедельник|вт\\.?|вторник|ср\\.?|среда|чт\\.?|четверг|пт\\.?|пятница|сб\\.?|суббота|вс\\.?|воскресенье)$/i;
 const TIME = /(?:\d{1,2}[:.]\d{2})\s*[-–—]\s*(?:\d{1,2}[:.]\d{2})/;
 function extractGroupSubjects(book, group) {
   const target = canonicalGroup(group);
