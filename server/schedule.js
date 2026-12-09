@@ -110,16 +110,18 @@ export function extractGroupSubjects(book, group) {
       continue;
     }
 
-    let groupColumns = [];
-    let groupRow = -1;
-    rows.forEach((row, ri) => row.forEach((cell, ci) => {
-      if (isGroup(cell) && [...String(cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target)) {
-        groupColumns.push(ci);
-        if (groupRow < 0) groupRow = ri;
-      }
-    }));
+    // Find the first header row for this group, then read columns only from that row.
+    // Collecting matching columns from every later row mixes repeated timetable blocks
+    // and can create several unrelated lessons at the same time.
+    const groupRow = rows.findIndex(row => row.some(cell =>
+      isGroup(cell) && [...String(cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target)
+    ));
+    let groupColumns = groupRow >= 0
+      ? (rows[groupRow] ?? []).map((cell, ci) => ({ cell, ci }))
+          .filter(x => isGroup(x.cell) && [...String(x.cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target))
+          .map(x => x.ci)
+      : [];
     const sheetIsGroup = isGroup(sheetName) && [...sheetName.matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target);
-    groupColumns = [...new Set(groupColumns)];
     // MISIS group headers are merged across two subgroup columns. The next row marks
     // subgroup 1 and 2; include both subject columns, not only the left one.
     if (groupRow >= 0) {
