@@ -10,7 +10,7 @@ const PROGRESS_LABEL: Record<ProgressStatus, string> = {
   done: 'Выполнено',
 };
 type User = { id: string; first_name: string; last_name?: string; username?: string; role: 'admin' | 'user'; is_active: boolean };
-type Tab = 'home' | 'cal' | 'all' | 'add' | 'notifications' | 'me';
+type Tab = 'assignments' | 'cal' | 'add' | 'notifications' | 'me';
 
 let gid = 0;
 async function api<T = any>(path: string, opt: RequestInit = {}): Promise<T> {
@@ -44,17 +44,6 @@ function List({ items, onOpen }: { items: HW[]; onOpen: (h: HW) => void }) {
           </button>))}
       </div>
     </section>))}</div>;
-}
-
-function Home({ group, onOpen, rev }: { group: string; onOpen: (h: HW) => void; rev: number }) {
-  const [items, setItems] = useState<HW[] | null>(null);
-  useEffect(() => { api<HW[]>(`/homework?from=${addDays(0)}`).then(setItems).catch(() => setItems([])); }, [rev]);
-  const week = items?.filter(h => h.due_date <= addDays(7)).length ?? 0;
-  return <div>
-    <h1 className="mt-1 text-3xl font-semibold tracking-tight">{group}</h1>
-    <p className="mb-6 mt-1 text-muted">{items ? <>На ближайшие 7 дней: <b className="text-accent">{week}</b></> : 'Загрузка…'}</p>
-    {items && <List items={items} onOpen={onOpen} />}
-  </div>;
 }
 
 function All({ subjects, onOpen, rev }: { subjects: Subject[]; onOpen: (h: HW) => void; rev: number }) {
@@ -301,7 +290,7 @@ function Notifications({ rev, onUnreadChange, onOpen }: { rev: number; onUnreadC
     </div>
     {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
     {loading ? <p className="py-12 text-center text-muted">Загрузка…</p>
-      : !items.length ? <div className="py-16 text-center text-muted"><div className="mb-2 text-3xl">♧</div>Пока уведомлений нет</div>
+      : !items.length ? <div className="py-16 text-center text-muted"><div className="mb-3 flex justify-center text-muted"><Ico><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></Ico></div>Пока уведомлений нет</div>
       : <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
         {items.map(item => <button key={item.id} onClick={() => openItem(item)}
           className={`block w-full px-4 py-4 text-left ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
@@ -320,10 +309,9 @@ function Notifications({ rev, onUnreadChange, onOpen }: { rev: number; onUnreadC
 
 const Ico = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
 const NAV: [Tab, string, ReactNode][] = [
-  ['home', 'Главная', <path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />],
+  ['assignments', 'Задания', <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />],
   ['cal', 'Календарь', <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18M8 3v4M16 3v4" /></>],
   ['add', 'Добавить', <path d="M12 5v14M5 12h14" />],
-  ['all', 'Все', <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />],
   ['notifications', 'Уведомления', <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>],
   ['me', 'Профиль', <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></>],
 ];
@@ -331,12 +319,12 @@ const NAV: [Tab, string, ReactNode][] = [
 export default function App() {
   const [me, setMe] = useState<{ user: User; groups: Group[]; bot: string | null } | null>(null), [fatal, setFatal] = useState('');
   const [g, setG] = useState<Group | null>(null), [adding, setAdding] = useState(false);
-  const [subjects, setSubjects] = useState<Subject[]>([]), [tab, setTab] = useState<Tab>('home');
+  const [subjects, setSubjects] = useState<Subject[]>([]), [tab, setTab] = useState<Tab>('assignments');
   const [open, setOpen] = useState<HW | null>(null), [edit, setEdit] = useState(false), [rev, setRev] = useState(0), [unread, setUnread] = useState(0);
 
   const pick = (x: Group) => {
     gid = x.id; try { localStorage.setItem('gid', String(x.id)); } catch {}
-    setG(x); setOpen(null); setEdit(false); setAdding(false); setTab('home'); setRev(r => r + 1);
+    setG(x); setOpen(null); setEdit(false); setAdding(false); setTab('assignments'); setRev(r => r + 1);
   };
   useEffect(() => {
     tg?.ready(); tg?.expand();
@@ -364,20 +352,19 @@ export default function App() {
   if (!me) return <p className="p-8 pt-24 text-center text-muted">Загрузка…</p>;
   if (!g || adding) return <div className="mx-auto max-w-xl px-4"><Onboard onCancel={g ? () => setAdding(false) : undefined}
     onDone={x => { setMe({ ...me, groups: [...me.groups.filter(y => y.id !== x.id), x] }); pick(x); }} /></div>;
-  const done = () => { setRev(r => r + 1); setOpen(null); setEdit(false); setTab('home'); };
+  const done = () => { setRev(r => r + 1); setOpen(null); setEdit(false); setTab('assignments'); };
   const go = (t: Tab) => { setOpen(null); setEdit(false); setTab(t); };
 
   return <div className="mx-auto min-h-screen max-w-xl px-4 pb-32 pt-6">
     {open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
       : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
-      : tab === 'home' ? <Home group={g.name} onOpen={setOpen} rev={rev} />
+      : tab === 'assignments' ? <All subjects={subjects} onOpen={setOpen} rev={rev} />
       : tab === 'cal' ? <Cal onOpen={setOpen} rev={rev} />
-      : tab === 'all' ? <All subjects={subjects} onOpen={setOpen} rev={rev} />
       : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} />
       : tab === 'add' ? <Form key={rev} subjects={subjects} onDone={done} />
       : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} onPick={pick} onAdd={() => setAdding(true)} />}
     <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-      <div className="mx-auto grid max-w-xl grid-cols-6 items-center py-1.5">
+      <div className="mx-auto grid max-w-xl grid-cols-5 items-center py-1.5">
         {NAV.map(([t, l, ic]) => t === 'add'
           ? <button key={t} onClick={() => go(t)} aria-label={l} className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-accent text-white shadow-lg shadow-accent/30 active:scale-95"><Ico>{ic}</Ico></button>
           : <button key={t} onClick={() => go(t)} aria-label={l} className={`flex flex-col items-center gap-0.5 py-1.5 ${tab === t && !open ? 'text-accent' : 'text-muted'}`}>
