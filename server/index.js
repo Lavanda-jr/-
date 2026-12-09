@@ -458,21 +458,41 @@ app.get('/api/schedule/current', wrap(async (req, res) => {
       const parsed = await importGroupSchedule(pool, group.schedule_institute, group.schedule_group);
       const catalogVersion = parsed.catalog_generated_at ? new Date(parsed.catalog_generated_at).getTime() : 0;
       const savedVersion = group.schedule_synced_at ? new Date(group.schedule_synced_at).getTime() : 0;
-      if (catalogVersion > savedVersion) {
+      const scheduleChanged = catalogVersion > savedVersion;
+      const { rows: [subjectState] } = await pool.query(
+        `SELECT
+           EXISTS (
+             SELECT 1 FROM unnest($1::text[]) AS expected(subject_name)
+             WHERE NOT EXISTS (
+               SELECT 1 FROM subjects s WHERE s.group_id=$2 AND s.name=expected.subject_name
+             )
+           ) AS missing,
+           EXISTS (
+             SELECT 1 FROM subjects s
+             WHERE s.group_id=$2 AND s.source='schedule'
+               AND NOT (s.name = ANY($1::text[]))
+               AND NOT EXISTS (SELECT 1 FROM homework h WHERE h.subject_id=s.id)
+           ) AS stale`,
+        [parsed.subjects, req.gid]
+      );
+      // Repair subject lists for groups imported before schedule subjects were persisted.
+      if (scheduleChanged || subjectState.missing || subjectState.stale) {
         const client = await pool.connect();
         try {
           await client.query('BEGIN');
           await syncScheduleSubjects(client, req.gid, req.user.id, parsed.subjects);
-          await client.query('DELETE FROM schedule_lessons WHERE group_id=$1', [req.gid]);
-          for (const lesson of parsed.lessons) {
-            await client.query(
-              'INSERT INTO schedule_lessons (group_id, weekday, time_label, subject, teacher, room, week_type, lesson_type, subgroup, source_sheet, source_row) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
-              [req.gid, lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room, lesson.week_type || 'both', lesson.lesson_type || '', lesson.subgroup || 'both', lesson.source_sheet, lesson.source_row]
-            );
+          if (scheduleChanged) {
+            await client.query('DELETE FROM schedule_lessons WHERE group_id=$1', [req.gid]);
+            for (const lesson of parsed.lessons) {
+              await client.query(
+                'INSERT INTO schedule_lessons (group_id, weekday, time_label, subject, teacher, room, week_type, lesson_type, subgroup, source_sheet, source_row) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+                [req.gid, lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room, lesson.week_type || 'both', lesson.lesson_type || '', lesson.subgroup || 'both', lesson.source_sheet, lesson.source_row]
+              );
+            }
+            await client.query('UPDATE groups SET schedule_source=$1,schedule_synced_at=$2 WHERE id=$3', [parsed.source, parsed.catalog_generated_at, req.gid]);
           }
-          await client.query('UPDATE groups SET schedule_source=$1,schedule_synced_at=$2 WHERE id=$3', [parsed.source, parsed.catalog_generated_at, req.gid]);
           await client.query('COMMIT');
-          group.schedule_synced_at = parsed.catalog_generated_at;
+          if (scheduleChanged) group.schedule_synced_at = parsed.catalog_generated_at;
         } catch (error) {
           await client.query('ROLLBACK');
           throw error;
