@@ -161,7 +161,7 @@ app.use('/api', inGroup);
 app.get('/api/notifications', wrap(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, homework_id, type, title, body, created_at, scheduled_at, read_at, created_by, broadcast_id
-     FROM notifications WHERE (group_id=$2 AND user_id=$1) OR (type='custom_reminder' AND user_id=$1 AND created_by=user_id)
+     FROM notifications WHERE (group_id=$2 AND user_id=$1) OR (type='custom_reminder' AND user_id=$1 AND created_by=user_id AND broadcast_id IS NULL)
      ORDER BY CASE WHEN type='custom_reminder' AND scheduled_at > now() THEN 0 ELSE 1 END,
               COALESCE(scheduled_at, created_at) DESC LIMIT 200`,
     [req.user.id, req.gid]
@@ -216,7 +216,7 @@ app.post('/api/events', adminOnly, wrap(async (req, res) => {
 }));
 
 app.patch('/api/notifications/read-all', wrap(async (req, res) => {
-  await pool.query(`UPDATE notifications SET read_at=now() WHERE user_id=$1 AND group_id=$2 AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())`, [req.user.id, req.gid]);
+  await pool.query(`UPDATE notifications SET read_at=now() WHERE user_id=$1 AND (group_id=$2 OR (type='custom_reminder' AND created_by=user_id AND broadcast_id IS NULL)) AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())`, [req.user.id, req.gid]);
   res.json({ ok: true });
 }));
 app.put('/api/reminders/:id', wrap(async (req, res) => {
@@ -251,7 +251,7 @@ app.delete('/api/reminders/:id', wrap(async (req, res) => {
 app.patch('/api/notifications/:id/read', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное уведомление' });
-  const result = await pool.query(`UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2 AND group_id=$3 AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())`, [id, req.user.id, req.gid]);
+  const result = await pool.query(`UPDATE notifications SET read_at=now() WHERE id=$1 AND user_id=$2 AND (group_id=$3 OR (type='custom_reminder' AND created_by=$2 AND broadcast_id IS NULL)) AND read_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= now())`, [id, req.user.id, req.gid]);
   res.json({ ok: true, changed: result.rowCount > 0 });
 }));
 async function notifyGroup({ groupId, actorId, homeworkId, type, title, body }) {
