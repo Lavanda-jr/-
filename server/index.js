@@ -74,7 +74,7 @@ const hwSchema = z.object({
   due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   description: z.string().trim().min(1).max(4000),
   teacher: z.string().trim().max(120).nullish(),
-  link: z.string().trim().url().max(500).nullish().or(z.literal('')),
+  link: z.string().trim().url().max(500).refine(value => ['http:', 'https:'].includes(new URL(value).protocol), 'Ссылка должна начинаться с http:// или https://').nullish().or(z.literal('')),
 }).refine(d => d.subject_id || d.subject_name, { message: 'Укажите предмет' });
 
 async function resolveSubject(d, req) {
@@ -107,6 +107,8 @@ app.post('/api/groups', wrap(async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Serialize group creation per user so concurrent requests cannot bypass the five-group limit.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`groups:${req.user.id}`]);
     const { rows: [c] } = await client.query('SELECT count(*)::int AS n FROM groups WHERE created_by=$1', [req.user.id]);
     if (c.n >= 5) {
       await client.query('ROLLBACK');
@@ -149,7 +151,7 @@ app.get('/api/homework', wrap(async (req, res) => {
   const { from, to, subject, q } = req.query, p = [req.gid], where = ['h.group_id=$1'];
   if (from) { p.push(from); where.push(`h.due_date >= $${p.length}`); }
   if (to) { p.push(to); where.push(`h.due_date <= $${p.length}`); }
-  if (subject) { p.push(Number(subject)); where.push(`h.subject_id = $${p.length}`); }
+  if (subject) {\n    const subjectId = Number(subject);\n    if (!Number.isSafeInteger(subjectId) || subjectId <= 0) return res.status(400).json({ error: 'Некорректный предмет' });\n    p.push(subjectId); where.push(`h.subject_id = ${p.length}`);\n  }
   if (q) { p.push(`%${String(q).slice(0, 100)}%`); where.push(`h.description ILIKE $${p.length}`); }
   res.json((await pool.query(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY h.due_date, h.id LIMIT 500`, p)).rows);
 }));
