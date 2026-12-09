@@ -61,9 +61,7 @@ function All({ subjects, onOpen, rev }: { subjects: Subject[]; onOpen: (h: HW) =
         <button key={s.id} onClick={() => setSub(s.id)} className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm ${sub === s.id ? 'border-accent bg-accent text-white' : 'border-line bg-card text-muted'}`}>{s.name}</button>))}
     </div>
     <div className="mb-6 flex min-h-10 items-center gap-3 text-sm text-muted">
-      {from
-        ? <><label className="flex items-center gap-2">С даты <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" /></label><button onClick={() => setFrom('')} className="shrink-0 text-accent">Все даты</button></>
-        : <><span className="rounded-lg bg-card px-3 py-2">Показаны все даты</span><button onClick={() => setFrom(addDays(0))} className="text-accent">Выбрать дату</button></>}
+      <label className="flex items-center gap-2">Начиная с <input type="date" value={from} onChange={e => setFrom(e.target.value || addDays(0))} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" /></label>
     </div>
     <List items={items} onOpen={onOpen} />
   </div>;
@@ -159,7 +157,7 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
 
 type Role = 'admin' | 'editor' | 'member';
 type Group = { id: number; name: string; role: Role };
-type ScheduleInstitute = { name: string; groups: string[]; source?: string; error?: string };
+type ScheduleInstitute = { name: string; groups: string[]; source?: string; status?: 'pending' | 'ready' | 'error'; error?: string | null; synced_at?: string | null };
 type ScheduleState = { schedule_institute?: string | null; schedule_group?: string | null; schedule_synced_at?: string | null; lessons: { id: number; weekday: string; time_label: string; subject: string; teacher: string; room: string }[] };
 type Member = { user_id: string; first_name: string; username?: string; role: Role };
 const ROLE: Record<Role, string> = { admin: 'Админ', editor: 'Редактор', member: 'Участник' };
@@ -169,7 +167,7 @@ const box = 'divide-y divide-line overflow-hidden rounded-2xl border border-line
 function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupChange }: { me: User; groups: Group[]; g: Group; bot: string | null; onPick: (g: Group) => void; onAdd: () => void; onProfileChange: (u: User) => void; onGroupChange: (g: Group) => void }) {
   const [code, setCode] = useState(''), [members, setMembers] = useState<Member[]>([]);
   const [nickname, setNickname] = useState(me.display_name ?? ''), [groupName, setGroupName] = useState(g.name);
-  const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [catalogLoading, setCatalogLoading] = useState(false), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState('');
+  const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [catalogLoading, setCatalogLoading] = useState(false), [catalogRefreshing, setCatalogRefreshing] = useState(false), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState('');
   const [schedule, setSchedule] = useState<ScheduleState | null>(null), [scheduleBusy, setScheduleBusy] = useState(false), [scheduleError, setScheduleError] = useState(''), [scheduleMessage, setScheduleMessage] = useState('');
   const [profileError, setProfileError] = useState(''), [groupError, setGroupError] = useState('');
   useEffect(() => { setNickname(me.display_name ?? ''); }, [me.display_name]);
@@ -188,13 +186,20 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
     if (!admin) { setCatalog([]); setCatalogLoading(false); return; }
     let active = true;
     setCatalogLoading(true); setScheduleError('');
-    api<{ institutes: ScheduleInstitute[] }>('/schedule/catalog').then(r => {
+    let poll: ReturnType<typeof setInterval> | undefined;
+    const loadCatalog = () => api<{ institutes: ScheduleInstitute[]; refreshing?: boolean }>('/schedule/catalog').then(r => {
       if (!active) return;
       setCatalog(r.institutes);
-      setInstitute(current => current || r.institutes.find(x => x.name === 'Институт экономики и управления')?.name || r.institutes[0]?.name || '');
-    }).catch(e => { if (active) setScheduleError(e.message); })
-      .finally(() => { if (active) setCatalogLoading(false); });
-    return () => { active = false; };
+      setCatalogRefreshing(Boolean(r.refreshing));
+      if (!r.refreshing && poll) { clearInterval(poll); poll = undefined; }
+    }).catch(e => { if (active) setScheduleError(e.message); });
+    loadCatalog().finally(() => {
+      if (active) {
+        setCatalogLoading(false);
+        poll = setInterval(loadCatalog, 7000);
+      }
+    });
+    return () => { active = false; if (poll) clearInterval(poll); };
   }, [admin, g.id]);
   const importSchedule = async (groupCode: string) => {
     setScheduleBusy(true); setScheduleError(''); setScheduleMessage('');
@@ -264,18 +269,20 @@ function Profile({ me, groups, g, bot, onPick, onAdd, onProfileChange, onGroupCh
           : <p className="mb-3 text-sm text-muted">Учебная группа ещё не привязана. Выбери институт и найди свою группу в каталоге.</p>}
         <label className="mb-1 block text-xs text-muted">Институт</label>
         {catalogLoading
-          ? <div className="rounded-xl bg-bg px-3 py-4 text-sm text-muted">Загружаю и читаю файлы расписания МИСИС… Это может занять до минуты.</div>
-          : <><select value={institute} onChange={e => { setInstitute(e.target.value); setGroupSearch(''); }} className={field + ' mb-3'} disabled={!catalog.length}>
-            {catalog.map(item => <option key={item.name} value={item.name}>{item.name}{item.error ? ' · ошибка чтения файла' : ` · ${item.groups.length} групп`}</option>)}
+          ? <div className="rounded-xl bg-bg px-3 py-4 text-sm text-muted">Подключаю сохранённый каталог расписания…</div>
+          : <><select value={institute} onChange={e => { setInstitute(e.target.value); setGroupSearch(''); }} className={field + ' mb-3'}>
+            <option value="">Сначала выбери институт</option>
+            {catalog.map(item => <option key={item.name} value={item.name}>{item.name}{item.status === 'error' ? ' · ошибка обновления' : ` · ${item.groups.length} групп`}</option>)}
           </select>
-          <input value={groupSearch} onChange={e => setGroupSearch(e.target.value)} placeholder="Найти группу по коду…" className={field + ' mb-2'} />
+          <input value={groupSearch} onChange={e => setGroupSearch(e.target.value)} disabled={!institute} placeholder={institute ? 'Найти группу по коду…' : 'Сначала выбери институт'} className={field + ' mb-2 disabled:opacity-50'} />
           <div className="max-h-52 overflow-y-auto rounded-xl border border-line">
-          {!selectedInstitute?.groups.length ? <p className="p-3 text-sm text-muted">{selectedInstitute?.error || 'В каталоге пока нет групп для этого института'}</p>
+          {!institute ? <p className="p-3 text-sm text-muted">Выбери институт, затем введи код своей учебной группы.</p>
+            : !selectedInstitute?.groups.length ? <p className="p-3 text-sm text-muted">{selectedInstitute?.error || (catalogRefreshing ? 'Каталог этого института обновляется…' : 'В сохранённом каталоге пока нет групп')}</p>
             : !filteredGroups.length ? <p className="p-3 text-sm text-muted">Ничего не найдено</p>
             : filteredGroups.map(code => <button key={code} disabled={scheduleBusy} onClick={() => importSchedule(code)} className={`block w-full border-b border-line px-3 py-2.5 text-left text-sm last:border-0 disabled:opacity-50 ${schedule?.schedule_group === code ? 'bg-accent/10 text-accent font-medium' : ''}`}>{code}{schedule?.schedule_group === code ? ' · выбрана' : ''}</button>)}
           </div></>}
         <p className="mt-2 text-xs text-muted">Показываю до 100 совпадений. Предметы из Excel добавляются в список предметов группы; существующие задания не удаляются.</p>
-        {scheduleBusy && <p className="mt-2 text-sm text-muted">Скачиваю и разбираю расписание…</p>}
+        {catalogRefreshing && <p className="mt-2 text-xs text-muted">Каталог обновляется в фоне. Существующие данные остаются доступны.</p>}{scheduleBusy && <p className="mt-2 text-sm text-muted">Подключаю сохранённое расписание…</p>}
         {scheduleMessage && <p className="mt-2 text-sm text-emerald-600">{scheduleMessage}</p>}
         {scheduleError && <p className="mt-2 text-sm text-red-500">{scheduleError}</p>}
         </div>
@@ -398,22 +405,30 @@ function Onboard({ onDone, onCancel }: { onDone: (g: Group) => void; onCancel?: 
 
 
 function EventForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
-  const [title, setTitle] = useState(''), [body, setBody] = useState('');
+  const makeDefault = () => {
+    const d = new Date(Date.now() + 3600000);
+    d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+  };
+  const [title, setTitle] = useState(''), [body, setBody] = useState(''), [when, setWhen] = useState(makeDefault);
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const submit = async () => {
     if (busy) return;
     if (!title.trim()) return setErr('Добавь название события');
+    if (!when || !Number.isFinite(new Date(when).getTime())) return setErr('Укажи дату и время события');
     setBusy(true); setErr('');
     try {
-      await api('/events', { method: 'POST', body: JSON.stringify({ title: title.trim(), body: body.trim() }) });
+      await api('/events', { method: 'POST', body: JSON.stringify({ title: title.trim(), body: body.trim(), scheduled_at: new Date(when).toISOString() }) });
       haptic('success'); onDone();
     } catch (e: any) { setErr(e.message); haptic('error'); } finally { setBusy(false); }
   };
   return <div className="fade space-y-3">
     <div className="flex items-center gap-3"><button onClick={onCancel} className="text-accent">‹ Назад</button><h1 className="text-3xl font-semibold tracking-tight">Новое событие</h1></div>
-    <p className="text-sm text-muted">Событие сразу появится во вкладке «События» у всех участников группы.</p>
+    <p className="text-sm text-muted">Событие появится у всех участников и в календаре на выбранные дату и время.</p>
     <input value={title} onChange={e => setTitle(e.target.value)} maxLength={120} placeholder="Название события" className={field} />
     <textarea value={body} onChange={e => setBody(e.target.value)} maxLength={2000} rows={5} placeholder="Описание и подробности" className={field + ' resize-none'} />
+    <label className="block text-sm text-muted">Дата и время события</label>
+    <input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} className={field} />
     {err && <p className="text-sm text-red-500">{err}</p>}
     <button disabled={busy} onClick={submit} className="w-full rounded-xl bg-accent py-3 font-medium text-white disabled:opacity-50">{busy ? 'Публикую…' : 'Опубликовать для группы'}</button>
   </div>;
@@ -522,7 +537,7 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
 
 const Ico = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
 const NAV: [Tab, string, ReactNode][] = [
-  ['assignments', 'Задания', <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />],
+  ['assignments', 'Задания', <path d="M3 10.5 12 3l9 7.5M5 9v12h14V9M9 21v-7h6v7" />],
   ['cal', 'Календарь', <><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M3 10h18M8 3v4M16 3v4" /></>],
   ['add', 'Добавить', <path d="M12 5v14M5 12h14" />],
   ['notifications', 'Уведомления', <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></>],
