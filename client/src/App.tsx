@@ -261,7 +261,7 @@ function Onboard({ onDone, onCancel }: { onDone: (g: Group) => void; onCancel?: 
 
 
 type NotificationItem = { id: string; homework_id: number | null; type: 'homework_created' | 'homework_updated' | 'homework_deleted'; title: string; body: string; created_at: string; read_at: string | null };
-function Notifications({ rev, onUnreadChange }: { rev: number; onUnreadChange: (n: number) => void }) {
+function Notifications({ rev, onUnreadChange, onOpen }: { rev: number; onUnreadChange: (n: number) => void; onOpen: (h: HW) => void }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -280,6 +280,13 @@ function Notifications({ rev, onUnreadChange }: { rev: number; onUnreadChange: (
       onUnreadChange(Math.max(0, items.filter(x => !x.read_at).length - 1));
     } catch (e: any) { setError(e.message); }
   };
+  const openItem = async (item: NotificationItem) => {
+    if (!item.read_at) await markRead(item.id);
+    if (item.homework_id) {
+      try { onOpen(await api<HW>(`/homework/${item.homework_id}`)); }
+      catch { setError('Это задание уже недоступно'); }
+    }
+  };
   const markAll = async () => {
     try {
       await api('/notifications/read-all', { method: 'PATCH' });
@@ -296,7 +303,7 @@ function Notifications({ rev, onUnreadChange }: { rev: number; onUnreadChange: (
     {loading ? <p className="py-12 text-center text-muted">Загрузка…</p>
       : !items.length ? <div className="py-16 text-center text-muted"><div className="mb-2 text-3xl">♧</div>Пока уведомлений нет</div>
       : <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
-        {items.map(item => <button key={item.id} onClick={() => !item.read_at && markRead(item.id)}
+        {items.map(item => <button key={item.id} onClick={() => openItem(item)}
           className={`block w-full px-4 py-4 text-left ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
           <div className="flex items-start gap-3">
             <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at ? 'bg-transparent' : 'bg-accent'}`} />
@@ -366,7 +373,7 @@ export default function App() {
       : tab === 'home' ? <Home group={g.name} onOpen={setOpen} rev={rev} />
       : tab === 'cal' ? <Cal onOpen={setOpen} rev={rev} />
       : tab === 'all' ? <All subjects={subjects} onOpen={setOpen} rev={rev} />
-      : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} />
+      : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} />
       : tab === 'add' ? <Form key={rev} subjects={subjects} onDone={done} />
       : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} onPick={pick} onAdd={() => setAdding(true)} />}
     <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
