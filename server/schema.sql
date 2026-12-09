@@ -86,3 +86,24 @@ ALTER TABLE notifications ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ;
 ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
 ALTER TABLE notifications ADD CONSTRAINT notifications_type_check CHECK (type IN ('homework_created', 'homework_updated', 'homework_deleted', 'custom_reminder'));
 CREATE INDEX IF NOT EXISTS notifications_scheduled ON notifications(user_id, group_id, scheduled_at) WHERE type='custom_reminder';
+
+
+-- Привязка внутренней группы приложения к учебной группе МИСИС.
+ALTER TABLE groups ADD COLUMN IF NOT EXISTS schedule_institute TEXT;
+ALTER TABLE groups ADD COLUMN IF NOT EXISTS schedule_group TEXT;
+ALTER TABLE groups ADD COLUMN IF NOT EXISTS schedule_source TEXT;
+ALTER TABLE groups ADD COLUMN IF NOT EXISTS schedule_synced_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS schedule_lessons (
+  id BIGSERIAL PRIMARY KEY,
+  group_id INT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  weekday TEXT NOT NULL DEFAULT '',
+  time_label TEXT NOT NULL DEFAULT '',
+  subject TEXT NOT NULL,
+  teacher TEXT NOT NULL DEFAULT '',
+  room TEXT NOT NULL DEFAULT '',
+  source_sheet TEXT NOT NULL DEFAULT '',
+  source_row INT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS schedule_lessons_group ON schedule_lessons(group_id, weekday, time_label);
