@@ -163,7 +163,7 @@ app.get('/api/homework', wrap(async (req, res) => {
     if (!Number.isSafeInteger(subjectId) || subjectId <= 0) return res.status(400).json({ error: 'Некорректный предмет' });
     p.push(subjectId); where.push(`h.subject_id = ${p.length}`);
   }
-  if (q) { p.push(`%${String(q).slice(0, 100)}%`); where.push(`h.description ILIKE $${p.length}`); }
+  if (q) { p.push(`%${String(q).trim().slice(0, 100)}%`); where.push(`(h.description ILIKE ${p.length} OR s.name ILIKE ${p.length} OR COALESCE(h.teacher, '') ILIKE ${p.length})`); }
   res.json((await pool.query(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY h.due_date, h.id LIMIT 500`, p)).rows);
 }));
 
