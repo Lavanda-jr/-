@@ -238,7 +238,7 @@ async function notifyGroup({ groupId, actorId, homeworkId, type, title, body }) 
 app.get('/api/subjects', wrap(async (req, res) =>
   res.json((await pool.query('SELECT id, name FROM subjects WHERE group_id=$1 ORDER BY name', [req.gid])).rows)));
 
-const SELECT = `SELECT h.*, s.name AS subject_name, u.first_name AS author
+const SELECT = `SELECT h.*, s.name AS subject_name, COALESCE(u.display_name, u.first_name) AS author
   FROM homework h JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by`;
 
 app.get('/api/homework', wrap(async (req, res) => {
@@ -354,7 +354,7 @@ app.post('/api/invite', adminOnly, wrap(async (req, res) => {
   res.json({ code: rows[0].invite_code });
 }));
 app.get('/api/members', adminOnly, wrap(async (req, res) => res.json((await pool.query(
-  `SELECT u.id AS user_id, u.first_name, u.username, m.role FROM memberships m JOIN users u ON u.id=m.user_id
+  `SELECT u.id AS user_id, COALESCE(u.display_name, u.first_name) AS first_name, u.username, m.role FROM memberships m JOIN users u ON u.id=m.user_id
    WHERE m.group_id=$1 ORDER BY m.role, u.first_name`, [req.gid])).rows)));
 app.patch('/api/members/:uid', adminOnly, wrap(async (req, res) => {
   const { role } = z.object({ role: z.enum(['admin', 'editor', 'member']) }).parse(req.body);
