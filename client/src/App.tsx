@@ -53,7 +53,7 @@ const SUBJECT_LABELS: Record<string, string> = {
 };
 const subjectLabel = (name: string) => SUBJECT_LABELS[name] ?? name;
 
-function List({ items, onOpen }: { items: HW[]; onOpen: (h: HW) => void }) {
+function List({ items, subjects, onOpen }: { items: HW[]; subjects: Subject[]; onOpen: (h: HW) => void }) {
   if (!items.length) return <p className="py-16 text-center text-muted">Заданий нет</p>;
   const groups = items.reduce((m, h) => m.set(h.due_date, [...(m.get(h.due_date) ?? []), h]), new Map<string, HW[]>());
   return <div className="fade space-y-6">{[...groups].map(([d, hs]) => (
@@ -62,7 +62,7 @@ function List({ items, onOpen }: { items: HW[]; onOpen: (h: HW) => void }) {
       <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
         {hs.map(h => (
           <button key={h.id} onClick={() => onOpen(h)} className="block w-full px-4 py-3 text-left active:bg-line/60">
-            <div><span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">{subjectLabel(h.subject_name)}</span></div>
+            <div><span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">{subjectLabel(subjects.find(s => s.id === h.subject_id)?.name ?? h.subject_name)}</span></div>
             <div className="mt-0.5 line-clamp-2 text-[15px] leading-snug">{h.description}</div>
             {h.progress_status && <div className={`mt-2 text-xs font-medium ${h.progress_status === 'done' ? 'text-emerald-600' : 'text-amber-600'}`}>{PROGRESS_LABEL[h.progress_status]}</div>}
           </button>))}
@@ -92,7 +92,7 @@ function All({ subjects, groupId, onOpen, onCreate, rev }: { subjects: Subject[]
     <div className="mb-6 flex min-h-10 items-center gap-3 text-sm text-muted">
       <label className="flex items-center gap-2">Начиная с <input type="date" value={from} onChange={e => setFrom(e.target.value || addDays(0))} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" /></label>
     </div>
-    <List items={items} onOpen={onOpen} />
+    <List items={items} subjects={subjects} onOpen={onOpen} />
   </div>;
 }
 
