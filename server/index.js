@@ -13,8 +13,14 @@ pg.types.setTypeParser(1082, v => v); // DATE как строка YYYY-MM-DD, б
 const { BOT_TOKEN, DATABASE_URL, PORT = 3000, GROUP_NAME = 'Моя группа' } = process.env;
 if (!BOT_TOKEN || !DATABASE_URL) { console.error('Задайте BOT_TOKEN и DATABASE_URL в .env'); process.exit(1); }
 const ADMINS = new Set((process.env.ADMIN_TG_IDS || '').split(',').map(s => s.trim()).filter(Boolean));
-const AUTO_APPROVE = process.env.AUTO_APPROVE !== 'false';
+const AUTO_APPROVE = process.env.AUTO_APPROVE === 'true';
 const pool = new pg.Pool({ connectionString: DATABASE_URL, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : false });
+
+// ---- Код приглашения ----
+await pool.query('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+const newCode = () => crypto.randomBytes(4).toString('hex').toUpperCase();
+await pool.query("INSERT INTO settings VALUES ('invite_code', $1) ON CONFLICT DO NOTHING", [newCode()]);
+const getCode = async () => (await pool.query("SELECT value FROM settings WHERE key='invite_code'")).rows[0].value;
 
 // ---- Проверка подписи Telegram initData ----
 function verifyInitData(raw, maxAgeSec = 86400) {
@@ -76,7 +82,14 @@ app.use(helmet({ contentSecurityPolicy: false, frameguard: false })); // Telegra
 app.use(express.json({ limit: '50kb' }));
 app.use('/api', rateLimit({ windowMs: 60_000, limit: 120 }), auth);
 
-app.get('/api/me', (req, res) => res.json({ user: req.user, group: GROUP_NAME }));
+app.get('/api/me', (req, res) => res.json({ user: req.user, group: GROUP_NAME, bot: process.env.BOT_USERNAME || null }));
+
+app.post('/api/join', rateLimit({ windowMs: 60_000, limit: 10 }), wrap(async (req, res) => {
+  const code = String(req.body?.code ?? '').trim().toUpperCase();
+  if (!code || code !== await getCode()) return res.status(400).json({ error: 'Неверный код приглашения' });
+  const { rows } = await pool.query('UPDATE users SET is_active=TRUE WHERE id=$1 RETURNING *', [req.user.id]);
+  res.json({ user: rows[0] });
+}));
 
 app.use('/api', active);
 
@@ -136,6 +149,11 @@ app.delete('/api/homework/:id', wrap(async (req, res) => {
   if (!ok) return res.status(403).json({ error: 'Нет прав на удаление' });
   await pool.query('DELETE FROM homework WHERE id=$1', [Number(req.params.id)]);
   res.status(204).end();
+}));
+
+app.get('/api/invite', adminOnly, wrap(async (_q, res) => res.json({ code: await getCode() })));
+app.post('/api/invite', adminOnly, wrap(async (_q, res) => {
+  const c = newCode(); await pool.query("UPDATE settings SET value=$1 WHERE key='invite_code'", [c]); res.json({ code: c });
 }));
 
 // ---- Управление участниками (только админ) ----
