@@ -78,43 +78,87 @@ function extractGroupSubjects(book, group) {
   const target = canonicalGroup(group);
   const names = new Set();
   const lessons = [];
+  const addSubject = value => {
+    const clean = norm(value).replace(/\\s*[([]?(?:лекция|практика|семинар|лаб(?:ораторная)?)[)\\]]?\\s*/gi, ' ').replace(/\\s+/g, ' ').trim();
+    if (clean.length >= 3 && clean.length <= 180 && !DAY.test(clean) && !TIME.test(clean) && !isGroup(clean)) names.add(clean);
+    return clean;
+  };
   for (const sheetName of book.SheetNames) {
     const rows = sheetRows(book, sheetName);
+    // Prefer explicit column headers whenever the workbook provides them.
+    const headerRow = rows.findIndex(row => row.some(cell => /^(предмет|дисциплина|наименование дисциплины)$/i.test(norm(cell))));
+    if (headerRow >= 0) {
+      const header = rows[headerRow].map(norm);
+      const subjectCol = header.findIndex(x => /^(предмет|дисциплина|наименование дисциплины)$/i.test(x));
+      const dayCol = header.findIndex(x => /^(день|день недели)$/i.test(x));
+      const timeCol = header.findIndex(x => /^(время|время занятий|пара)$/i.test(x));
+      const teacherCol = header.findIndex(x => /^(преподаватель|фио преподавателя)$/i.test(x));
+      const roomCol = header.findIndex(x => /^(аудитория|ауд\.?|кабинет|корпус)$/i.test(x));
+      for (let ri = headerRow + 1; ri < rows.length; ri++) {
+        const row = rows[ri] ?? [];
+        const subject = addSubject(row[subjectCol]);
+        if (subject.length < 3) continue;
+        const day = dayCol >= 0 ? norm(row[dayCol]) : norm(row.find(x => DAY.test(norm(x))) ?? '');
+        const time = timeCol >= 0 ? norm(row[timeCol]) : norm(row.find(x => TIME.test(norm(x))) ?? '');
+        const teacher = teacherCol >= 0 ? norm(row[teacherCol]) : '';
+        const room = roomCol >= 0 ? norm(row[roomCol]) : norm(row.find(x => /(?:ауд\\.?|каб\\.?|корп\\.?|зал)\\s*[-№\\wА-ЯЁ]+/i.test(norm(x))) ?? '');
+        if (day || time) lessons.push({ day, time, subject, teacher, room, source_sheet: sheetName, source_row: ri + 1 });
+      }
+      continue;
+    }
+
     let groupColumns = [];
     let groupRow = -1;
     rows.forEach((row, ri) => row.forEach((cell, ci) => {
       if (isGroup(cell) && [...String(cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target)) {
-        groupColumns.push(ci); groupRow = ri;
+        groupColumns.push(ci);
+        if (groupRow < 0) groupRow = ri;
       }
     }));
     const sheetIsGroup = isGroup(sheetName) && [...sheetName.matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target);
     groupColumns = [...new Set(groupColumns)];
     if (!groupColumns.length && !sheetIsGroup) continue;
-    if (sheetIsGroup) groupColumns = [...new Set(rows.flatMap(row => row.map((_, i) => i)))];
-    for (let ri = Math.max(0, groupRow + 1); ri < rows.length; ri++) {
+    if (sheetIsGroup && !groupColumns.length) {
+      // Group-specific sheets often have no group header; inspect rows but avoid obvious metadata cells.
+      for (let ri = 0; ri < rows.length; ri++) {
+        const row = rows[ri] ?? [];
+        const day = norm(row.find(x => DAY.test(norm(x))) ?? '');
+        const time = norm(row.find(x => TIME.test(norm(x))) ?? '');
+        const room = norm(row.find(x => /(?:ауд\\.?|каб\\.?|корп\\.?|зал)\\s*[-№\\wА-ЯЁ]+/i.test(norm(x))) ?? '');
+        const candidates = row.map((value, ci) => ({ value: norm(value), ci })).filter(x =>
+          x.value.length >= 3 && x.value.length <= 180 && !DAY.test(x.value) && !TIME.test(x.value) &&
+          !isGroup(x.value) && !/^(лекция|практика|семинар|лабораторная|преподаватель|аудитория|время)$/i.test(x.value) &&
+          x.value !== room
+        );
+        const subject = candidates[0]?.value;
+        if (!subject) continue;
+        const clean = addSubject(subject);
+        if (clean && (day || time)) lessons.push({ day, time, subject: clean, teacher: '', room, source_sheet: sheetName, source_row: ri + 1 });
+      }
+      continue;
+    }
+    for (let ri = groupRow + 1; ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
       for (const ci of groupColumns) {
-        const cellLines = String(row[ci] ?? '').split(/\r?\n/).map(norm).filter(Boolean);
+        const cellLines = String(row[ci] ?? '').split(/\\r?\\n/).map(norm).filter(Boolean);
         const raw = cellLines[0] ?? norm(row[ci]);
-        const teacherFromCell = cellLines[1] ?? '';
         if (!raw || isGroup(raw) || raw.length < 3 || raw.length > 180) continue;
         if (/^(понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|день недели|дисциплина|предмет|преподаватель|аудитория|время|неделя)$/i.test(raw)) continue;
-        if (TIME.test(raw) || /^\d{1,2}[.:]\d{2}$/.test(raw) || /^\d{1,2}\.\d{1,2}(?:\.\d{2,4})?$/.test(raw)) continue;
-        const clean = raw.replace(/\s*[([]?(?:лекция|практика|семинар|лаб(?:ораторная)?)[)\]]?\s*/gi, ' ').replace(/\s+/g, ' ').trim();
-        if (clean.length >= 3 && !DAY.test(clean)) names.add(clean);
-        const day = row.find(x => DAY.test(norm(x))) ?? '';
-        const time = row.find(x => TIME.test(norm(x))) ?? '';
-        const room = row.find(x => /(?:ауд\.?|каб\.?|корп\.?|зал)\s*[-№\wА-ЯЁ]+/i.test(norm(x))) ?? '';
-        if (clean.length >= 3 && (day || time)) lessons.push({
-          day: norm(day), time: norm(time), subject: clean,
-          teacher: teacherFromCell, room: norm(room), source_sheet: sheetName, source_row: ri + 1
+        if (TIME.test(raw) || /^\\d{1,2}[.:]\\d{2}$/.test(raw) || /^\\d{1,2}\\.\\d{1,2}(?:\\.\\d{2,4})?$/.test(raw)) continue;
+        const subject = addSubject(raw);
+        if (subject.length < 3) continue;
+        const day = norm(row.find(x => DAY.test(norm(x))) ?? '');
+        const time = norm(row.find(x => TIME.test(norm(x))) ?? '');
+        const room = norm(row.find(x => /(?:ауд\\.?|каб\\.?|корп\\.?|зал)\\s*[-№\\wА-ЯЁ]+/i.test(norm(x))) ?? '');
+        if (day || time) lessons.push({
+          day, time, subject, teacher: cellLines[1] ?? '', room,
+          source_sheet: sheetName, source_row: ri + 1
         });
       }
     }
   }
   return { subjects: [...names].sort((a,b) => a.localeCompare(b, 'ru')), lessons };
 }
-
 export async function getScheduleCatalog() {
   if (catalogCache.data && Date.now() - catalogCache.at < 10 * 60 * 1000) return catalogCache.data;
   const links = await officialLinks();
