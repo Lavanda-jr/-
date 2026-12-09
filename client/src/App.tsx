@@ -304,10 +304,10 @@ function ReminderForm({ onDone, onCancel, initial }: { onDone: () => void; onCan
   </div>;
 }
 
-type NotificationItem = { id: string; homework_id: number | null; type: 'homework_created' | 'homework_updated' | 'homework_deleted' | 'custom_reminder'; title: string; body: string; created_at: string; scheduled_at?: string | null; read_at: string | null };
-function Notifications({ rev, onUnreadChange, onOpen, onCreate, onEditReminder }: { rev: number; onUnreadChange: (n: number) => void; onOpen: (h: HW) => void; onCreate: () => void; onEditReminder: (item: NotificationItem) => void }) {
+type NotificationItem = { id: string; homework_id: number | null; type: 'homework_created' | 'homework_updated' | 'homework_deleted' | 'custom_reminder' | 'group_event'; created_by?: string | null; broadcast_id?: string | null; title: string; body: string; created_at: string; scheduled_at?: string | null; read_at: string | null };
+function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, onEditReminder, userId, isAdmin }: { rev: number; onUnreadChange: (n: number) => void; onOpen: (h: HW) => void; onCreate: () => void; onCreateEvent: () => void; onEditReminder: (item: NotificationItem) => void; userId: string; isAdmin: boolean }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
-  const [filter, setFilter] = useState<'all' | 'events' | 'reminders'>('all');
+  const [filter, setFilter] = useState<'events' | 'reminders'>('events');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const load = useCallback(() => {
@@ -326,14 +326,14 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onEditReminder }
     } catch (e: any) { setError(e.message); }
   };
   const openItem = async (item: NotificationItem) => {
-    if (item.type === 'custom_reminder') { onEditReminder(item); return; }
+    if (item.type === 'custom_reminder') { if (!item.created_by || String(item.created_by) === userId) onEditReminder(item); else if (!item.read_at) await markRead(item.id); return; }
     if (!item.read_at) await markRead(item.id);
     if (item.homework_id) {
       try { onOpen(await api<HW>(`/homework/${item.homework_id}`)); }
       catch { setError('Это задание уже недоступно'); }
     }
   };
-  const visibleItems = items.filter(item => filter === 'all' || (filter === 'reminders' ? item.type === 'custom_reminder' : item.type !== 'custom_reminder'));
+  const visibleItems = items.filter(item => filter === 'reminders' ? item.type === 'custom_reminder' : item.type !== 'custom_reminder');
   const markAll = async () => {
     try {
       await api('/notifications/read-all', { method: 'PATCH' });
@@ -344,15 +344,18 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onEditReminder }
   return <div className="fade">
     <div className="mb-5 flex items-center justify-between gap-3">
       <h1 className="text-3xl font-semibold tracking-tight">Уведомления</h1>
-      <button onClick={onCreate} className="shrink-0 rounded-full bg-accent px-3 py-2 text-sm font-medium text-white">＋ Напоминание</button>
+    </div>
+    <div className="mb-4 flex gap-2">
+      <button onClick={onCreateEvent} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium">＋ Событие</button>
+      <button onClick={onCreate} className="flex-1 rounded-xl bg-accent px-3 py-3 text-sm font-medium text-white">＋ Напоминание</button>
     </div>
     <div className="mb-4 flex rounded-xl border border-line bg-card p-1">
-      {([['all','Все'],['events','События'],['reminders','Напоминания']] as const).map(([key,title]) => <button key={key} onClick={() => setFilter(key)} className={`flex-1 rounded-lg py-2 text-sm ${filter===key?'bg-accent text-white':'text-muted'}`}>{title}</button>)}
+      {([['events','События'],['reminders','Напоминания']] as const).map(([key,title]) => <button key={key} onClick={() => setFilter(key)} className={`flex-1 rounded-lg py-2 text-sm ${filter===key?'bg-accent text-white':'text-muted'}`}>{title}</button>)}
     </div>
     {!!items.some(x => !x.read_at && (!x.scheduled_at || new Date(x.scheduled_at) <= new Date())) && <div className="mb-3 text-right"><button onClick={markAll} className="text-sm text-accent">Прочитать все</button></div>}
     {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
     {loading ? <p className="py-12 text-center text-muted">Загрузка…</p>
-      : !visibleItems.length ? <div className="py-16 text-center text-muted"><div className="mb-3 flex justify-center text-muted"><Ico><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></Ico></div>{filter==='reminders'?'Запланированных напоминаний нет':'Пока уведомлений нет'}</div>
+      : !visibleItems.length ? <div className="py-16 text-center text-muted"><div className="mb-3 flex justify-center text-muted"><Ico><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></Ico></div>{filter==='reminders'?'Напоминаний пока нет':'Событий пока нет'}</div>
       : <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
         {visibleItems.map(item => <button key={item.id} onClick={() => openItem(item)}
           className={`block w-full px-4 py-4 text-left ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
@@ -360,9 +363,9 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onEditReminder }
             <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at || (item.scheduled_at && new Date(item.scheduled_at)>new Date()) ? 'bg-transparent' : 'bg-accent'}`} />
             <span className="min-w-0 flex-1">
               <span className="block font-medium">{item.title}</span>
-              <span className="mt-1 block text-sm text-muted">{item.body || (item.type==='custom_reminder'?'Личное напоминание':'')}</span>
+              <span className="mt-1 block text-sm text-muted">{item.body || (item.type==='custom_reminder'?(item.created_by && String(item.created_by)!==userId?'Напоминание от администратора':isAdmin?'Напоминание для группы':'Личное напоминание'):'')}</span>
               <span className="mt-2 block text-xs text-muted">{item.scheduled_at ? (new Date(item.scheduled_at)>new Date()?'Запланировано на ':'Напомнить: ') : ''}{new Date(item.scheduled_at || item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-              {item.type==='custom_reminder' && <span className="mt-1 block text-xs text-accent">Открыть и изменить →</span>}
+              {item.type==='custom_reminder' && (!item.created_by || String(item.created_by)===userId) && <span className="mt-1 block text-xs text-accent">Открыть и изменить →</span>}
             </span>
           </div>
         </button>)}
@@ -385,6 +388,7 @@ export default function App() {
   const [subjects, setSubjects] = useState<Subject[]>([]), [tab, setTab] = useState<Tab>('assignments');
   const [open, setOpen] = useState<HW | null>(null), [edit, setEdit] = useState(false), [rev, setRev] = useState(0), [unread, setUnread] = useState(0);
   const [reminderEdit, setReminderEdit] = useState<NotificationItem | null>(null);
+  const [eventCreate, setEventCreate] = useState(false);
 
   const pick = (x: Group) => {
     gid = x.id; try { localStorage.setItem('gid', String(x.id)); } catch {}
@@ -406,27 +410,27 @@ export default function App() {
 
   const updateUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { if (g) api<{ items: NotificationItem[]; unread: number }>('/notifications').then(r => setUnread(r.unread)).catch(() => {}); }, [g, rev]);
-  const back = useCallback(() => { if (adding) setAdding(false); else if (reminderEdit) setReminderEdit(null); else if (edit) setEdit(false); else setOpen(null); }, [adding, reminderEdit, edit]);
+  const back = useCallback(() => { if (adding) setAdding(false); else if (eventCreate) setEventCreate(false); else if (reminderEdit) setReminderEdit(null); else if (edit) setEdit(false); else setOpen(null); }, [adding, reminderEdit, edit]);
   useEffect(() => {
     const bb = tg?.BackButton; if (!bb) return;
-    open || edit || reminderEdit || (adding && g) ? bb.show() : bb.hide(); bb.onClick(back); return () => bb.offClick(back);
-  }, [open, edit, reminderEdit, adding, g, back]);
+    open || edit || reminderEdit || eventCreate || (adding && g) ? bb.show() : bb.hide(); bb.onClick(back); return () => bb.offClick(back);
+  }, [open, edit, reminderEdit, eventCreate, adding, g, back]);
 
   if (fatal) return <p className="p-8 pt-24 text-center text-muted">{fatal}</p>;
   if (!me) return <p className="p-8 pt-24 text-center text-muted">Загрузка…</p>;
   if (!g || adding) return <div className="mx-auto max-w-xl px-4"><Onboard onCancel={g ? () => setAdding(false) : undefined}
     onDone={x => { setMe({ ...me, groups: [...me.groups.filter(y => y.id !== x.id), x] }); pick(x); }} /></div>;
   const done = () => { setRev(r => r + 1); setOpen(null); setEdit(false); setTab('assignments'); };
-  const reminderDone = () => { setRev(r => r + 1); setReminderEdit(null); setTab('notifications'); };
+  const reminderDone = () => { setRev(r => r + 1); setReminderEdit(null); setEventCreate(false); setTab('notifications'); };
   const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setTab(t); };
 
   return <div className="mx-auto min-h-screen max-w-xl px-4 pb-32 pt-6">
-    {reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
+    {eventCreate ? <EventForm onDone={reminderDone} onCancel={() => setEventCreate(false)} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
       : open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
       : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
       : tab === 'assignments' ? <All subjects={subjects} onOpen={setOpen} rev={rev} />
       : tab === 'cal' ? <Cal onOpen={setOpen} rev={rev} />
-      : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} onCreate={() => { setReminderEdit(null); setTab('notifications'); setReminderEdit({ id: 'new', homework_id: null, type: 'custom_reminder', title: '', body: '', created_at: new Date().toISOString(), scheduled_at: null, read_at: null }); }} onEditReminder={setReminderEdit} />
+      : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} userId={String(me.user.id)} isAdmin={g.role === 'admin'} onCreateEvent={() => setEventCreate(true)} onCreate={() => { setReminderEdit(null); setTab('notifications'); setReminderEdit({ id: 'new', homework_id: null, type: 'custom_reminder', title: '', body: '', created_at: new Date().toISOString(), scheduled_at: null, read_at: null }); }} onEditReminder={setReminderEdit} />
       : tab === 'add' ? <Form key={rev} subjects={subjects} onDone={done} />
       : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} onPick={pick} onAdd={() => setAdding(true)}
           onProfileChange={u => setMe(prev => prev ? { ...prev, user: u } : prev)}
