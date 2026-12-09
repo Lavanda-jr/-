@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - feature/diary-upgrade
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install client dependencies
+        run: npm --prefix client install --include=dev
+      - name: Build client
+        run: npm --prefix client run build
+      - name: Install server dependencies
+        run: npm --prefix server install
+      - name: Check server syntax
+        run: node --check server/index.js
