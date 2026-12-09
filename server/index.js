@@ -397,11 +397,11 @@ app.patch('/api/groups/current', adminOnly, wrap(async (req, res) => {
   res.json(rows[0]);
 }));
 app.get('/api/schedule/catalog', wrap(async (_req, res) => {
-  res.json(await getScheduleCatalog(pool));
+  res.json(await getScheduleCatalog());
 }));
 app.post('/api/schedule/refresh', adminOnly, wrap(async (_req, res) => {
-  void refreshScheduleCatalog(pool).catch(error => console.error('Schedule catalog refresh failed:', error));
-  res.status(202).json({ ok: true, message: 'Обновление расписания запущено' });
+  const result = await refreshScheduleCatalog();
+  res.status(200).json({ ok: true, ...result, message: 'Используется сохранённый в сборке каталог. Файлы обновляются GitHub Actions.' });
 }));
 app.get('/api/schedule/current', wrap(async (req, res) => {
   const { rows: [group] } = await pool.query(
@@ -484,11 +484,4 @@ app.use('/api', (err, _req, res, _next) => {
 
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../client/dist');
 if (fs.existsSync(dist)) { app.use(express.static(dist)); app.get('*', (_q, r) => r.sendFile(path.join(dist, 'index.html'))); }
-app.listen(PORT, () => {
-  console.log(`Сервер: http://localhost:${PORT}`);
-  // Refresh in the background; the app always serves the last successfully parsed DB snapshot.
-  const warmup = setTimeout(() => refreshScheduleCatalog(pool).catch(error => console.error('Schedule warmup failed:', error)), 3000);
-  warmup.unref?.();
-  const refreshTimer = setInterval(() => refreshScheduleCatalog(pool).catch(error => console.error('Schedule refresh failed:', error)), 6 * 60 * 60 * 1000);
-  refreshTimer.unref?.();
-});
+app.listen(PORT, () => console.log(`Сервер: http://localhost:${PORT}`));
