@@ -21,15 +21,28 @@ const bad = msg => new z.ZodError([{ code: 'custom', path: [], message: msg }]);
 function verifyInitData(raw, maxAgeSec = 86400) {
   const params = new URLSearchParams(raw);
   const hash = params.get('hash');
-  if (!hash) return null;
+  const authDate = Number(params.get('auth_date'));
+  const now = Math.floor(Date.now() / 1000);
+
+  // Reject malformed signatures, missing timestamps, stale data and future timestamps.
+  if (!hash || !/^[a-f0-9]{64}$/i.test(hash)) return null;
+  if (!Number.isSafeInteger(authDate) || authDate <= 0) return null;
+  if (authDate > now + 60 || now - authDate > maxAgeSec) return null;
+
   params.delete('hash');
   const check = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join('\n');
   const secret = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
-  const calc = crypto.createHmac('sha256', secret).update(check).digest('hex');
-  const a = Buffer.from(calc), b = Buffer.from(hash);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  if (Date.now() / 1000 - Number(params.get('auth_date')) > maxAgeSec) return null;
-  try { return JSON.parse(params.get('user')); } catch { return null; }
+  const calc = crypto.createHmac('sha256', secret).update(check).digest();
+  const supplied = Buffer.from(hash, 'hex');
+  if (calc.length !== supplied.length || !crypto.timingSafeEqual(calc, supplied)) return null;
+
+  try {
+    const user = JSON.parse(params.get('user') || 'null');
+    if (!user || !Number.isSafeInteger(Number(user.id)) || Number(user.id) <= 0 || !user.first_name) return null;
+    return user;
+  } catch {
+    return null;
+  }
 }
 
 const auth = wrap(async (req, res, next) => {
@@ -91,11 +104,27 @@ app.get('/api/me', wrap(async (req, res) => {
 
 app.post('/api/groups', wrap(async (req, res) => {
   const { name } = z.object({ name: z.string().trim().min(2, 'Название слишком короткое').max(60) }).parse(req.body);
-  const { rows: [c] } = await pool.query('SELECT count(*)::int AS n FROM groups WHERE created_by=$1', [req.user.id]);
-  if (c.n >= 5) return res.status(429).json({ error: 'Можно создать не более 5 групп' });
-  const { rows: [g] } = await pool.query('INSERT INTO groups (name, invite_code, created_by) VALUES ($1,$2,$3) RETURNING id, name', [name, newCode(), req.user.id]);
-  await pool.query("INSERT INTO memberships VALUES ($1,$2,'admin')", [g.id, req.user.id]);
-  res.status(201).json({ ...g, role: 'admin' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [c] } = await client.query('SELECT count(*)::int AS n FROM groups WHERE created_by=$1', [req.user.id]);
+    if (c.n >= 5) {
+      await client.query('ROLLBACK');
+      return res.status(429).json({ error: 'Можно создать не более 5 групп' });
+    }
+    const { rows: [g] } = await client.query(
+      'INSERT INTO groups (name, invite_code, created_by) VALUES ($1,$2,$3) RETURNING id, name',
+      [name, newCode(), req.user.id]
+    );
+    await client.query("INSERT INTO memberships (group_id, user_id, role) VALUES ($1,$2,'admin')", [g.id, req.user.id]);
+    await client.query('COMMIT');
+    res.status(201).json({ ...g, role: 'admin' });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }));
 
 app.post('/api/join', rateLimit({ windowMs: 60_000, limit: 10 }), wrap(async (req, res) => {
