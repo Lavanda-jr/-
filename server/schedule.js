@@ -1,6 +1,6 @@
 import XLSX from 'xlsx';
 
-const SOURCE = 'https://1ctask.msk.misis.ru/students/schedule/';
+const SOURCE = 'https://misis.ru/students/schedule/';
 const INSTITUTES = [
   'Институт базового образования',
   'Институт биомедицинской инженерии',
