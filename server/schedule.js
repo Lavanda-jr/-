@@ -163,9 +163,10 @@ export function extractGroupSubjects(book, group) {
     const key = [lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room].join('|');
     if (!unique.has(key)) unique.set(key, lesson);
   }
-  const deduplicated = [...unique.values()].filter(lesson => {
+  const allLessons = [...unique.values()];
+  const deduplicated = allLessons.filter(lesson => {
     if (lesson.time) return true;
-    return !unique.values().some(other =>
+    return !allLessons.some(other =>
       other !== lesson && other.day === lesson.day && other.subject === lesson.subject &&
       other.teacher === lesson.teacher && Boolean(other.time)
     );
