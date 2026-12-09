@@ -64,3 +64,18 @@ CREATE TABLE IF NOT EXISTS homework_progress (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (homework_id, user_id)
 );
+
+-- Уведомления внутри приложения для каждого участника группы.
+CREATE TABLE IF NOT EXISTS notifications (
+  id BIGSERIAL PRIMARY KEY,
+  group_id INT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  homework_id INT REFERENCES homework(id) ON DELETE SET NULL,
+  type TEXT NOT NULL CHECK (type IN ('homework_created', 'homework_updated', 'homework_deleted')),
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  read_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS notifications_user_group_created ON notifications(user_id, group_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS notifications_unread ON notifications(user_id, group_id) WHERE read_at IS NULL;
