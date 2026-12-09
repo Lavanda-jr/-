@@ -13,9 +13,9 @@ const INSTITUTES = [
   'Институт физики и квантовой инженерии'
 ];
 const norm = value => String(value ?? '').replace(/&nbsp;|&#160;/g, ' ').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
-const groupPattern = /[А-ЯЁA-Z]{1,8}\d{0,2}[-–—]\d{1,2}[-–—]\d(?:[-–—]\d{1,2})?/gu;
+const groupPattern = /[А-ЯЁA-Z]{1,8}\d{0,2}\s*[-–—]\s*\d{1,2}\s*[-–—]\s*\d(?:\s*[-–—]\s*\d{1,2})?/gu;
 const isGroup = value => [...String(value ?? '').matchAll(groupPattern)].length > 0;
-const canonicalGroup = value => String(value).toUpperCase().replace(/[–—]/g, '-');
+const canonicalGroup = value => String(value).toUpperCase().replace(/\\s*[-–—]\\s*/g, '-').replace(/\\s+/g, ' ').trim();
 
 let catalogCache = { at: 0, data: null };
 const workbookCache = new Map();
