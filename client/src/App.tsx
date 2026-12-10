@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 const tg = (window as any).Telegram?.WebApp;
-type HW = { id: number; subject_id: number; subject_name: string; due_date: string; description: string; teacher?: string | null; link?: string | null; author: string; created_by: string; progress_status?: Exclude<ProgressStatus, 'not_started'> | null };
+type HW = { id: number; subject_id: number; subject_name: string; due_date: string; description: string; teacher?: string | null; link?: string | null; author: string; created_by: string; is_private?: boolean; progress_status?: Exclude<ProgressStatus, 'not_started'> | null };
 type Subject = { id: number; name: string; source?: 'manual' | 'schedule'; created_by?: string | number };
 type ProgressStatus = 'not_started' | 'in_progress' | 'done';
 const PROGRESS_LABEL: Record<ProgressStatus, string> = {
@@ -61,8 +61,8 @@ function List({ items, subjects, onOpen }: { items: HW[]; subjects: Subject[]; o
       <h3 className="mb-2 px-1 text-xs font-medium uppercase tracking-wider text-muted">{label(d)}</h3>
       <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
         {hs.map(h => (
-          <button key={h.id} onClick={() => onOpen(h)} className="block w-full px-4 py-3 text-left active:bg-line/60">
-            <div><span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">{subjectLabel(subjects.find(s => s.id === h.subject_id)?.name ?? h.subject_name)}</span></div>
+          <button key={h.id} onClick={() => onOpen(h)} className={`block w-full px-4 py-3 text-left active:bg-line/60 ${h.is_private ? 'bg-muted/5' : ''}`}>
+            <div className="flex flex-wrap items-center gap-2"><span className={`rounded-md px-2 py-0.5 text-xs font-medium ${h.is_private ? 'bg-muted/15 text-muted' : 'bg-accent/10 text-accent'}`}>{subjectLabel(subjects.find(s => s.id === h.subject_id)?.name ?? h.subject_name)}</span>{h.is_private && <span className="rounded-md bg-muted/15 px-2 py-0.5 text-[11px] font-medium text-muted">Личное</span>}</div>
             <div className="mt-0.5 line-clamp-2 text-[15px] leading-snug">{h.description}</div>
             {h.progress_status && <div className={`mt-2 text-xs font-medium ${h.progress_status === 'done' ? 'text-emerald-600' : 'text-amber-600'}`}>{PROGRESS_LABEL[h.progress_status]}</div>}
           </button>))}
@@ -122,7 +122,7 @@ function Form({ subjects, initial, defaultDate, presetSubject, onDone }: { subje
   const [availableSubjects, setAvailableSubjects] = useState<Subject[]>(subjects);
   const [newName, setNewName] = useState(!initial && presetSubject && !presetId ? presetSubject : ''), [date, setDate] = useState(initial?.due_date ?? defaultDate ?? addDays(1));
   const [desc, setDesc] = useState(initial?.description ?? '')
-  const [link, setLink] = useState(initial?.link ?? ''), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  const [link, setLink] = useState(initial?.link ?? ''), [isPrivate, setIsPrivate] = useState(Boolean(initial?.is_private)), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
 
   useEffect(() => { setAvailableSubjects(subjects); }, [subjects]);
   useEffect(() => {
@@ -139,7 +139,7 @@ function Form({ subjects, initial, defaultDate, presetSubject, onDone }: { subje
     if (link && !/^https?:\/\//i.test(link)) return setErr('Ссылка должна начинаться с http(s)://');
     setBusy(true); setErr(''); tg?.MainButton.showProgress?.();
     try {
-      const body = JSON.stringify({ ...(isNew ? { subject_name: newName.trim() } : { subject_id: Number(sid) }), due_date: date, description: desc, link: link || '' });
+      const body = JSON.stringify({ ...(isNew ? { subject_name: newName.trim() } : { subject_id: Number(sid) }), due_date: date, description: desc, link: link || '', is_private: isPrivate });
       const hw = await api<HW>(initial ? `/homework/${initial.id}` : '/homework', { method: initial ? 'PUT' : 'POST', body });
       haptic('success'); onDone(hw);
     } catch (e: any) { setErr(e.message); haptic('error'); } finally { setBusy(false); tg?.MainButton.hideProgress?.(); }
@@ -167,6 +167,10 @@ function Form({ subjects, initial, defaultDate, presetSubject, onDone }: { subje
       {sid === '__new' && <input autoFocus value={newName} onChange={e => setNewName(e.target.value)} placeholder="Название нового предмета" maxLength={80} className={field} />}
     </section>
     <input type="date" value={date} onChange={e => setDate(e.target.value)} className={field} />
+    <label className="flex items-start gap-3 rounded-xl border border-line bg-card px-4 py-3">
+      <input type="checkbox" checked={isPrivate} onChange={e => setIsPrivate(e.target.checked)} className="mt-1 h-4 w-4 accent-[var(--color-accent)]" />
+      <span className="min-w-0"><span className="block text-sm font-medium">Личное задание</span><span className="mt-0.5 block text-xs text-muted">Видно только тебе. Не появится у группы и не отправит уведомления.</span></span>
+    </label>
     <div className="relative"><textarea value={desc} onChange={e => setDesc(e.target.value)} rows={6} maxLength={4000} placeholder="Что задали?" className={field + ' resize-none'} />
       <button type="button" onClick={paste} className="absolute bottom-3 right-3 text-sm text-accent">Вставить</button></div>
     <input value={link} onChange={e => setLink(e.target.value)} placeholder="Ссылка на материалы (необязательно)" inputMode="url" className={field} />
@@ -199,7 +203,7 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
   const can = role !== 'member' || String(h.created_by) === String(me.id);
   const del = () => tg?.showConfirm('Удалить задание?', async (ok: boolean) => { if (ok) { await api(`/homework/${h.id}`, { method: 'DELETE' }); onDeleted(); } });
   return <div className="fade">
-    <div className="text-sm font-medium text-accent">{subjectLabel(h.subject_name)}</div>
+    <div className="flex items-center gap-2 text-sm font-medium"><span className={h.is_private ? 'text-muted' : 'text-accent'}>{subjectLabel(h.subject_name)}</span>{h.is_private && <span className="rounded-md bg-muted/15 px-2 py-0.5 text-xs font-medium text-muted">Личное</span>}</div>
     <h1 className="mt-1 text-2xl font-semibold tracking-tight">{label(h.due_date)}</h1>
     <p className="mt-5 whitespace-pre-wrap text-[17px] leading-relaxed">{h.description}</p>
     {h.link && <button onClick={() => tg?.openLink(h.link)} className="mt-3 block text-accent">Материалы ↗</button>}

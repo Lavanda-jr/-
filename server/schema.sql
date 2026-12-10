@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS memberships (
 ALTER TABLE subjects ADD COLUMN IF NOT EXISTS group_id INT REFERENCES groups(id) ON DELETE CASCADE;
 ALTER TABLE subjects ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual';
 ALTER TABLE homework ADD COLUMN IF NOT EXISTS group_id INT REFERENCES groups(id) ON DELETE CASCADE;
+ALTER TABLE homework ADD COLUMN IF NOT EXISTS is_private BOOLEAN NOT NULL DEFAULT FALSE;
 -- Preserve homework records when a manually added subject is removed.
 ALTER TABLE homework ADD COLUMN IF NOT EXISTS subject_label TEXT;
 UPDATE homework h SET subject_label=s.name

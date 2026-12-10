@@ -90,6 +90,7 @@ const hwSchema = z.object({
     try { return ['http:', 'https:'].includes(new URL(value).protocol); }
     catch { return false; }
   }, 'Ссылка должна начинаться с http:// или https://').nullish().or(z.literal('')),
+  is_private: z.boolean().optional().default(false),
 }).refine(d => d.subject_id || d.subject_name, { message: 'Укажите предмет' });
 
 async function resolveSubject(d, req) {
@@ -395,6 +396,7 @@ app.get('/api/homework', wrap(async (req, res) => {
   if (hide_done === '1') where.push(`hp.status IS DISTINCT FROM 'done'`);
   const userParam = p.length + 1;
   p.push(req.user.id);
+  where.push(`(h.is_private = FALSE OR h.created_by = ${userParam})`);
   const listSelect = `SELECT h.*, COALESCE(s.name, h.subject_label, 'Без предмета') AS subject_name, COALESCE(u.display_name, u.first_name) AS author, hp.status AS progress_status FROM homework h LEFT JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by LEFT JOIN homework_progress hp ON hp.homework_id=h.id AND hp.user_id=${userParam}`;
   res.json((await pool.query(`${listSelect} WHERE ${where.join(' AND ')} ORDER BY h.due_date, h.id LIMIT 500`, p)).rows);
 }));
@@ -407,7 +409,7 @@ app.get('/api/homework/:id/progress', wrap(async (req, res) => {
     `SELECT p.status
      FROM homework h
      LEFT JOIN homework_progress p ON p.homework_id=h.id AND p.user_id=$3
-     WHERE h.id=$1 AND h.group_id=$2`,
+     WHERE h.id=$1 AND h.group_id=$2 AND (h.is_private=FALSE OR h.created_by=$3)`,
     [Number(req.params.id), req.gid, req.user.id]
   );
   if (!rows.length) return res.status(404).json({ error: 'Не найдено' });
@@ -417,8 +419,8 @@ app.get('/api/homework/:id/progress', wrap(async (req, res) => {
 app.put('/api/homework/:id/progress', wrap(async (req, res) => {
   const { status } = progressSchema.parse(req.body);
   const { rows } = await pool.query(
-    'SELECT id FROM homework WHERE id=$1 AND group_id=$2',
-    [Number(req.params.id), req.gid]
+    'SELECT id FROM homework WHERE id=$1 AND group_id=$2 AND (is_private=FALSE OR created_by=$3)',
+    [Number(req.params.id), req.gid, req.user.id]
   );
   if (!rows.length) return res.status(404).json({ error: 'Не найдено' });
   if (status === 'not_started') {
@@ -436,7 +438,7 @@ app.put('/api/homework/:id/progress', wrap(async (req, res) => {
 }));
 
 app.get('/api/homework/:id', wrap(async (req, res) => {
-  const { rows } = await pool.query(`${SELECT} WHERE h.id=$1 AND h.group_id=$2`, [Number(req.params.id), req.gid]);
+  const { rows } = await pool.query(`${SELECT} WHERE h.id=$1 AND h.group_id=$2 AND (h.is_private=FALSE OR h.created_by=$3)`, [Number(req.params.id), req.gid, req.user.id]);
   rows[0] ? res.json(rows[0]) : res.status(404).json({ error: 'Не найдено' });
 }));
 
@@ -444,19 +446,21 @@ app.post('/api/homework', wrap(async (req, res) => {
   const d = hwSchema.parse(req.body);
   const sid = await resolveSubject(d, req);
   const { rows } = await pool.query(
-    `INSERT INTO homework (subject_id, due_date, description, teacher, link, created_by, group_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [sid, d.due_date, d.description, d.teacher || null, d.link || null, req.user.id, req.gid]);
+    `INSERT INTO homework (subject_id, due_date, description, teacher, link, created_by, group_id, is_private)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [sid, d.due_date, d.description, d.teacher || null, d.link || null, req.user.id, req.gid, d.is_private]);
   const created = (await pool.query(`${SELECT} WHERE h.id=$1`, [rows[0].id])).rows[0];
-  await notifyGroup({ groupId: req.gid, actorId: req.user.id, homeworkId: rows[0].id, type: 'homework_created', title: 'Новое задание', body: `${created.subject_name}: ${created.description.slice(0, 180)}` });
+  if (!created.is_private) await notifyGroup({ groupId: req.gid, actorId: req.user.id, homeworkId: rows[0].id, type: 'homework_created', title: 'Новое задание', body: `${created.subject_name}: ${created.description.slice(0, 180)}` });
   res.status(201).json(created);
 }));
 
 // Править и удалять: админ и редактор — любые, участник — только свои
 async function canModify(req) {
-  const { rows } = await pool.query('SELECT created_by FROM homework WHERE id=$1 AND group_id=$2', [Number(req.params.id), req.gid]);
+  const { rows } = await pool.query('SELECT created_by, is_private FROM homework WHERE id=$1 AND group_id=$2', [Number(req.params.id), req.gid]);
   if (!rows[0]) return 'missing';
-  return canEditAny(req.role) || String(rows[0].created_by) === String(req.user.id);
+  const owner = String(rows[0].created_by) === String(req.user.id);
+  if (rows[0].is_private) return owner;
+  return canEditAny(req.role) || owner;
 }
 
 app.put('/api/homework/:id', wrap(async (req, res) => {
@@ -466,11 +470,11 @@ app.put('/api/homework/:id', wrap(async (req, res) => {
   const d = hwSchema.parse(req.body);
   const sid = await resolveSubject(d, req);
   await pool.query(
-    `UPDATE homework SET subject_id=$1, due_date=$2, description=$3, teacher=$4, link=$5, updated_by=$6, updated_at=now()
-     WHERE id=$7 AND group_id=$8`,
-    [sid, d.due_date, d.description, d.teacher || null, d.link || null, req.user.id, Number(req.params.id), req.gid]);
+    `UPDATE homework SET subject_id=$1, due_date=$2, description=$3, teacher=$4, link=$5, updated_by=$6, is_private=$7, updated_at=now()
+     WHERE id=$8 AND group_id=$9`,
+    [sid, d.due_date, d.description, d.teacher || null, d.link || null, req.user.id, d.is_private, Number(req.params.id), req.gid]);
   const updated = (await pool.query(`${SELECT} WHERE h.id=$1`, [Number(req.params.id)])).rows[0];
-  await notifyGroup({ groupId: req.gid, actorId: req.user.id, homeworkId: Number(req.params.id), type: 'homework_updated', title: 'Задание изменено', body: `${updated.subject_name}: ${updated.description.slice(0, 180)}` });
+  if (!updated.is_private) await notifyGroup({ groupId: req.gid, actorId: req.user.id, homeworkId: Number(req.params.id), type: 'homework_updated', title: 'Задание изменено', body: `${updated.subject_name}: ${updated.description.slice(0, 180)}` });
   res.json(updated);
 }));
 
@@ -479,7 +483,7 @@ app.delete('/api/homework/:id', wrap(async (req, res) => {
   if (ok === 'missing') return res.status(404).json({ error: 'Не найдено' });
   if (!ok) return res.status(403).json({ error: 'Нет прав на удаление' });
   const deleted = (await pool.query(`${SELECT} WHERE h.id=$1 AND h.group_id=$2`, [Number(req.params.id), req.gid])).rows[0];
-  await notifyGroup({ groupId: req.gid, actorId: req.user.id, homeworkId: Number(req.params.id), type: 'homework_deleted', title: 'Задание удалено', body: `${deleted.subject_name}: ${deleted.description.slice(0, 180)}` });
+  if (!deleted.is_private) await notifyGroup({ groupId: req.gid, actorId: req.user.id, homeworkId: Number(req.params.id), type: 'homework_deleted', title: 'Задание удалено', body: `${deleted.subject_name}: ${deleted.description.slice(0, 180)}` });
   await pool.query('DELETE FROM homework WHERE id=$1 AND group_id=$2', [Number(req.params.id), req.gid]);
   res.status(204).end();
 }));
