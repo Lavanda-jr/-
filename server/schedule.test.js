@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import XLSX from 'xlsx';
 import { extractGroups, extractGroupSubjects } from './schedule.js';
 
-function workbookFrom(rows) {
+function workbookFrom(rows, sheetName = 'Расписание') {
   const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'Расписание');
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), sheetName);
   return book;
 }
 
@@ -44,9 +44,8 @@ test('parsing ММТ-25-1 does not merge neighbouring ММТ groups', () => {
 
 test('group-specific multi-part codes remain extractable', () => {
   const book = workbookFrom([
-    ['МТМО-25-1-ИИ'],
     ['Понедельник', '09:00 - 10:35', 'Технология']
-  ]);
+  ], 'МТМО-25-1-ИИ');
   assert.deepEqual(extractGroups(book), ['МТМО-25-1-ИИ']);
   assert.equal(extractGroupSubjects(book, 'МТМО-25-1-ИИ').lessons.length, 1);
 });
