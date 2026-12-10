@@ -379,29 +379,32 @@ const SELECT = `SELECT h.*, COALESCE(s.name, h.subject_label, 'Без предм
 app.get('/api/homework', wrap(async (req, res) => {
   const { from, to, subject, q, progress, hide_done } = req.query;
   const p = [req.gid], where = ['h.group_id=$1'];
-  if (from) { p.push(from); where.push(`h.due_date >= ${p.length}`); }
-  if (to) { p.push(to); where.push(`h.due_date <= ${p.length}`); }
+  if (from) { p.push(from); where.push('h.due_date >= $' + p.length); }
+  if (to) { p.push(to); where.push('h.due_date <= $' + p.length); }
   if (subject) {
     const subjectId = Number(subject);
     if (!Number.isSafeInteger(subjectId) || subjectId <= 0) return res.status(400).json({ error: 'Некорректный предмет' });
-    p.push(subjectId); where.push(`h.subject_id = ${p.length}`);
+    p.push(subjectId); where.push('h.subject_id = $' + p.length);
   }
-  if (q) { p.push(`%${String(q).trim().slice(0, 100)}%`); where.push(`(h.description ILIKE ${p.length} OR COALESCE(s.name, h.subject_label, '') ILIKE ${p.length} OR COALESCE(h.teacher, '') ILIKE ${p.length})`); }
+  if (q) {
+    p.push('%' + String(q).trim().slice(0, 100) + '%');
+    const param = '$' + p.length;
+    where.push('(h.description ILIKE ' + param + ' OR COALESCE(s.name, h.subject_label, \'\') ILIKE ' + param + ' OR COALESCE(h.teacher, \'\') ILIKE ' + param + ')');
+  }
   const validProgress = ['not_started', 'in_progress', 'done'];
   if (progress && progress !== 'all') {
     if (!validProgress.includes(String(progress))) return res.status(400).json({ error: 'Некорректный статус задания' });
     if (progress === 'not_started') where.push('hp.status IS NULL');
-    else { p.push(progress); where.push(`hp.status = ${p.length}`); }
+    else { p.push(progress); where.push('hp.status = $' + p.length); }
   }
-  if (hide_done === '1') where.push(`hp.status IS DISTINCT FROM 'done'`);
+  if (hide_done === '1') where.push("hp.status IS DISTINCT FROM 'done'");
   const userParam = p.length + 1;
   p.push(req.user.id);
-  where.push(`(h.is_private = FALSE OR h.created_by = ${userParam})`);
-  const listSelect = `SELECT h.*, COALESCE(s.name, h.subject_label, 'Без предмета') AS subject_name, COALESCE(u.display_name, u.first_name) AS author, hp.status AS progress_status FROM homework h LEFT JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by LEFT JOIN homework_progress hp ON hp.homework_id=h.id AND hp.user_id=${userParam}`;
+  where.push('(h.is_private = FALSE OR h.created_by = $' + userParam + ')');
+  const listSelect = `SELECT h.*, COALESCE(s.name, h.subject_label, 'Без предмета') AS subject_name, COALESCE(u.display_name, u.first_name) AS author, hp.status AS progress_status FROM homework h LEFT JOIN subjects s ON s.id=h.subject_id JOIN users u ON u.id=h.created_by LEFT JOIN homework_progress hp ON hp.homework_id=h.id AND hp.user_id=$${userParam}`;
   res.json((await pool.query(`${listSelect} WHERE ${where.join(' AND ')} ORDER BY h.due_date, h.id LIMIT 500`, p)).rows);
 }));
 
-// Личный статус выполнения: доступен только участнику конкретной группы.
 const progressSchema = z.object({ status: z.enum(['not_started', 'in_progress', 'done']) });
 
 app.get('/api/homework/:id/progress', wrap(async (req, res) => {
