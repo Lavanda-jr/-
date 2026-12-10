@@ -493,7 +493,10 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
     const names = [['вс','воскресенье'],['пн','понедельник'],['вт','вторник'],['ср','среда'],['чт','четверг'],['пт','пятница'],['сб','суббота']];
     return names.findIndex(parts => parts.some(part => v === part || v.startsWith(part)));
   };
-  const lessonsForDate = (date: Date) => holidayForDate(date) ? [] : (schedule?.lessons ?? []).filter(lesson =>
+  // Weekly timetable templates are valid during the academic season only.
+  // Do not project them into the summer break (July–August).
+  const scheduleAppliesToDate = (date: Date) => date.getMonth() >= 8 || date.getMonth() <= 5;
+  const lessonsForDate = (date: Date) => !scheduleAppliesToDate(date) || holidayForDate(date) ? [] : (schedule?.lessons ?? []).filter(lesson =>
     weekdayIndex(lesson.weekday) === date.getDay() &&
     (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === weekTypeForDate(date)) &&
     (subgroupFilter === 'all' || !lesson.subgroup || lesson.subgroup === 'both' || lesson.subgroup === subgroupFilter)
@@ -524,16 +527,14 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
       <div className="grid grid-cols-7 gap-y-1">{cells.map((d, i) => d === null ? <div key={i} /> : (
         <button key={i} onClick={() => setSel(key(d))} className={`calendar-day mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'is-selected bg-accent text-white' : holidayForDate(new Date(key(d) + 'T12:00:00')) ? 'is-holiday font-medium' : lessonsForDate(new Date(key(d) + 'T12:00:00')).length ? 'has-lessons bg-blue-500/5 font-medium text-blue-700/85 dark:text-blue-300/85' : key(d) === todayKey ? 'is-today font-semibold text-accent' : ''}`}>
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
-            {holidayForDate(new Date(key(d) + 'T12:00:00')) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-red-500'}`} />}
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-pink-500'}`} />}
-
           </span>
         </button>))}</div>
       <div className="mt-6">
         <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">{selectedDate.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><button onClick={() => onCreateHomework(sel)} className={primaryActionClass}>＋ Задание</button></div>
         {holidayForDate(selectedDate) && <div className="mb-3 rounded-xl border border-red-500/15 bg-red-500/5 px-3 py-2.5"><div className="text-sm font-medium text-red-600 dark:text-red-400">{holidayForDate(selectedDate)?.name}</div><div className="mt-0.5 text-xs text-muted">Официальный нерабочий день в России. Учебные пары не показываются.</div></div>}
-        {schedule?.schedule_group && <div className="mb-3 space-y-2">
+        {schedule?.schedule_group && scheduleAppliesToDate(selectedDate) && <div className="mb-3 space-y-2">
           <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-card p-2">
             <span className="px-2 text-xs font-medium text-muted">{weekType === 'upper' ? 'Верхняя неделя' : 'Нижняя неделя'}</span>
           </div>
@@ -544,6 +545,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
             </div>
           </div>
         </div>}
+        {!scheduleAppliesToDate(selectedDate) && schedule?.schedule_group && <div className="mb-3 rounded-xl border border-line bg-card px-3 py-2.5 text-sm text-muted">На эту дату регулярное расписание не действует.</div>}
         {dayLessons.length > 0 && <section className="mb-4">
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
           <div className="space-y-2">{dayLessons.map((lesson, i) => <button type="button" key={lesson.id ?? i} onClick={() => onLessonHomework(sel, lesson.subject)} className="lesson-card block w-full rounded-xl border border-line bg-card px-3 py-3 text-left active:bg-line/60">
