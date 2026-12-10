@@ -1,0 +1,45 @@
+name: Bundle MISIS schedule files
+
+on:
+  push:
+    branches:
+      - feature/diary-upgrade
+    paths-ignore:
+      - 'server/data/schedule/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: misis-schedule-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  download-and-parse:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/diary-upgrade
+          fetch-depth: 0
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install XLSX parser
+        run: npm --prefix server install
+      - name: Download official files and build local catalog
+        run: node scripts/sync-misis-schedule.mjs
+      - name: Commit bundled schedule snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server/data/schedule
+          if git diff --cached --quiet; then
+            echo "Schedule snapshot has not changed"
+          else
+            git commit -m "chore: update bundled MISIS schedule [skip ci]"
+            git push origin HEAD:feature/diary-upgrade
+          fi

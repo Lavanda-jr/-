@@ -6,3 +6,121 @@ body{background:radial-gradient(120% 320px at 50% -60px,color-mix(in srgb,var(--
 @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .fade{animation:fade .22s ease both}
 input,textarea,select{font:inherit}
+
+
+/* Focused interface polish: keep the existing layout and navigation intact. */
+:root {
+  --bg: #f6f8fc;
+  --card: #ffffff;
+  --fg: #202938;
+  --muted: #788397;
+  --line: #e6ebf3;
+  --accent: #3478e5;
+}
+[data-theme=dark] {
+  --bg: #10141b;
+  --card: #191f29;
+  --fg: #edf2fa;
+  --muted: #929daf;
+  --line: #293241;
+  --accent: #79a8ff;
+  color-scheme: dark;
+}
+:root { color-scheme: light; }
+body {
+  background:
+    radial-gradient(110% 260px at 50% -90px, color-mix(in srgb, var(--accent) 9%, transparent), transparent) no-repeat,
+    var(--bg);
+  line-height: 1.45;
+}
+button, input, textarea, select, summary { -webkit-tap-highlight-color: transparent; }
+.app-page h1 {
+  font-size: clamp(1.55rem, 5vw, 1.8rem);
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  font-weight: 650;
+}
+.app-page button {
+  transition: background-color .16s ease, color .16s ease, border-color .16s ease,
+    box-shadow .16s ease, transform .16s ease, opacity .16s ease;
+}
+.app-page button:active { transform: scale(.985); }
+.app-page button:disabled { cursor: default; }
+.app-page button:focus-visible,
+.app-page input:focus-visible,
+.app-page textarea:focus-visible,
+.app-page select:focus-visible,
+.app-page summary:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 48%, transparent);
+  outline-offset: 2px;
+}
+.app-page input:not([type="checkbox"]),
+.app-page textarea,
+.app-page select {
+  border-color: var(--line);
+  border-radius: 13px;
+  background-color: var(--card);
+  color: var(--fg);
+  min-height: 44px;
+  transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease;
+}
+.app-page textarea { min-height: 112px; line-height: 1.5; }
+.app-page input:not([type="checkbox"]):focus,
+.app-page textarea:focus,
+.app-page select:focus {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--line));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 11%, transparent);
+}
+.app-page input[type="checkbox"] { accent-color: var(--accent); }
+.app-page [class~="rounded-2xl"][class~="border-line"][class~="bg-card"],
+.app-page .lesson-card,
+.app-page .event-card {
+  box-shadow: 0 1px 2px rgb(25 42 70 / 4%), 0 5px 16px rgb(25 42 70 / 3%);
+}
+.app-page .task-row { min-height: 76px; padding-top: 14px; padding-bottom: 14px; }
+.app-page .task-row:active,
+.app-page .lesson-card:active { background-color: color-mix(in srgb, var(--accent) 7%, var(--card)); }
+.app-page .calendar-day {
+  min-width: 42px;
+  min-height: 42px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 520;
+}
+.app-page .calendar-day.has-lessons { color: #286bcf; }
+[data-theme=dark] .app-page .calendar-day.has-lessons { color: #9bbdff; }
+.app-page .calendar-day.is-today:not(.is-selected) {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 38%, transparent);
+}
+.app-page .calendar-day.is-selected {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 3px 9px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.app-page .lesson-card { border-radius: 14px; padding: 14px; }
+.app-page .event-card { border-radius: 16px; }
+.app-page details { overflow: hidden; }
+.app-page details > summary { transition: background-color .16s ease; }
+.app-page details > summary:active { background: color-mix(in srgb, var(--accent) 5%, var(--card)); }
+.app-bottom-nav {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  box-shadow: 0 -8px 26px rgb(24 39 64 / 6%);
+}
+[data-theme=dark] .app-bottom-nav { box-shadow: 0 -8px 26px rgb(0 0 0 / 18%); }
+.app-bottom-nav button { min-height: 46px; }
+.app-bottom-nav svg { width: 21px; height: 21px; }
+@media (prefers-reduced-motion: reduce) {
+  .fade, .app-page button, .app-page input, .app-page textarea, .app-page select {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.app-page .calendar-day.is-holiday:not(.is-selected) {
+  color: #d04444;
+  background: color-mix(in srgb, #e34b4b 7%, transparent);
+}
+[data-theme=dark] .app-page .calendar-day.is-holiday:not(.is-selected) {
+  color: #ff9292;
+  background: color-mix(in srgb, #ff6b6b 10%, transparent);
+}
