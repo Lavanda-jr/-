@@ -228,6 +228,68 @@ export function extractGroupSubjects(book, group) {
 }
 
 
+
+
+// Temporary source-layout inspector used by the schedule sync workflow while auditing
+// ambiguous workbook layouts. It returns only the target group's sheet rows and columns.
+export function inspectGroupScheduleLayout(buffer, group) {
+  const book = XLSX.read(Buffer.from(buffer), { type: 'buffer', cellDates: false });
+  const target = canonicalGroup(group);
+  const reports = [];
+  for (const sheetName of book.SheetNames) {
+    const rows = sheetRows(book, sheetName);
+    const groupRow = rows.findIndex(row => row.some(cell =>
+      isGroup(cell) && [...String(cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target)
+    ));
+    if (groupRow < 0) continue;
+    const matchCols = (rows[groupRow] ?? []).map((cell, ci) => ({ cell, ci }))
+      .filter(x => isGroup(x.cell) && [...String(x.cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target))
+      .map(x => x.ci);
+    const merges = book.Sheets[sheetName]?.['!merges'] ?? [];
+    const selected = new Set();
+    for (const ci of matchCols) {
+      for (let col = Math.max(0, ci - 3); col <= ci + 7; col++) selected.add(col);
+      for (const range of merges) {
+        if (range.s.r <= groupRow && range.e.r >= groupRow && ci >= range.s.c && ci <= range.e.c) {
+          for (let col = range.s.c; col <= range.e.c; col++) selected.add(col);
+        }
+      }
+    }
+    const start = Math.max(0, groupRow - 3);
+    const end = Math.min(rows.length, groupRow + 80);
+    const rowsOut = [];
+    for (let ri = start; ri < end; ri++) {
+      const row = rows[ri] ?? [];
+      const values = row.map((cell, ci) => ({ col: ci, value: norm(cell) }))
+        .filter(x => x.value && (selected.has(x.col) || DAY.test(x.value) || TIME.test(x.value) || /недел|верхн|нижн|четн|нечетн/i.test(x.value)));
+      if (values.length) rowsOut.push({ row: ri + 1, values });
+    }
+    reports.push({
+      sheet: sheetName,
+      range: book.Sheets[sheetName]?.['!ref'] ?? null,
+      groupRow: groupRow + 1,
+      matchCols,
+      parserGroupColumns: (() => {
+        const expanded = new Set(matchCols);
+        const subgroupHeader = rows[groupRow + 1] ?? [];
+        const header = rows[groupRow] ?? [];
+        for (const ci of matchCols) {
+          let stop = header.length;
+          for (let next = ci + 1; next < header.length; next++) if (isGroup(header[next])) { stop = next; break; }
+          for (let col = ci; col < stop; col++) if (/^[12]$/.test(norm(subgroupHeader[col]))) expanded.add(col);
+        }
+        return [...expanded].sort((a,b) => a-b);
+      })(),
+      header: (rows[groupRow] ?? []).map((v, col) => ({ col, value: norm(v) })).filter(x => x.value),
+      subgroupHeader: (rows[groupRow + 1] ?? []).map((v, col) => ({ col, value: norm(v) })).filter(x => x.value),
+      merges: merges.filter(range => range.s.r <= groupRow + 1 && range.e.r >= groupRow - 1 &&
+        matchCols.some(ci => ci >= range.s.c && ci <= range.e.c)).map(range => XLSX.utils.encode_range(range)),
+      rows: rowsOut
+    });
+  }
+  return reports;
+}
+
 export function parseScheduleWorkbook(buffer, source = '') {
   const book = XLSX.read(Buffer.from(buffer), { type: 'buffer', cellDates: false });
   const groups = extractGroups(book);

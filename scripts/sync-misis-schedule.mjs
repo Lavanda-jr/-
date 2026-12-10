@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseScheduleWorkbook } from '../server/schedule.js';
+import { parseScheduleWorkbook, inspectGroupScheduleLayout } from '../server/schedule.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'server', 'data', 'schedule');
@@ -78,6 +78,7 @@ for (const institute of INSTITUTES) {
     const ext = new URL(source).pathname.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'xls';
     const file = institute.slug + '.' + ext;
     const parsed = parseScheduleWorkbook(bytes, source);
+    if (institute.slug === 'it') console.log('[schedule-layout] ' + JSON.stringify(inspectGroupScheduleLayout(bytes, 'ММТ-25-1')));
     const usable = parsed.groups.filter(group => group.subjects.length > 0 && group.lessons.length > 0);
     if (!parsed.groups.length || !usable.length) {
       throw new Error('Parser found ' + parsed.groups.length + ' groups, ' + usable.length + ' with subjects and lessons');
