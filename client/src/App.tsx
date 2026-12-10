@@ -200,7 +200,8 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
       setProgressError(e.message); haptic('error');
     } finally { setProgressBusy(false); }
   };
-  const can = role !== 'member' || String(h.created_by) === String(me.id);
+  const isOwner = String(h.created_by) === String(me.id);
+  const can = h.is_private ? isOwner : role !== 'member' || isOwner;
   const del = () => tg?.showConfirm('Удалить задание?', async (ok: boolean) => { if (ok) { await api(`/homework/${h.id}`, { method: 'DELETE' }); onDeleted(); } });
   return <div className="fade">
     <div className="flex items-center gap-2 text-sm font-medium"><span className={h.is_private ? 'text-muted' : 'text-accent'}>{subjectLabel(h.subject_name)}</span>{h.is_private && <span className="rounded-md bg-muted/15 px-2 py-0.5 text-xs font-medium text-muted">Личное</span>}</div>

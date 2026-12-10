@@ -850,7 +850,7 @@ async function botHandleCommand(message) {
     if (command === 'homework') {
       const today = botDateAtOffset(0), until = botDateAtOffset(7);
       const { rows } = await pool.query(
-        "SELECT h.due_date::text AS due_date, COALESCE(s.name, h.subject_label, 'Без предмета') AS subject_name, h.description, h.link FROM homework h LEFT JOIN subjects s ON s.id=h.subject_id WHERE h.group_id=$1 AND h.due_date >= $2::date AND h.due_date <= $3::date ORDER BY h.due_date, subject_name, h.id LIMIT 30",
+        "SELECT h.due_date::text AS due_date, COALESCE(s.name, h.subject_label, 'Без предмета') AS subject_name, h.description, h.link FROM homework h LEFT JOIN subjects s ON s.id=h.subject_id WHERE h.group_id=$1 AND h.is_private=FALSE AND h.due_date >= $2::date AND h.due_date <= $3::date ORDER BY h.due_date, subject_name, h.id LIMIT 30",
         [group.id, today.iso, until.iso]
       );
       await telegramReply(chatId, rows.length
