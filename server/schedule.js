@@ -29,7 +29,7 @@ const canonicalGroup = value => String(value ?? '')
 const groupCodesIn = value => [...String(value ?? '').matchAll(new RegExp(groupPattern.source, 'gu'))]
   .map(match => canonicalGroup(match[0]));
 const isGroup = value => groupCodesIn(value).length > 0;
-const isExactGroupCell = (value, target) => canonicalGroup(norm(value)) === target;
+const isExactGroupCell = (value, target) => groupCodesIn(value).includes(target);
 
 const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'schedule');
 const CATALOG_FILE = path.join(DATA_DIR, 'catalog.json');

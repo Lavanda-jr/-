@@ -11,7 +11,7 @@ function workbookFrom(rows, sheetName = 'Расписание') {
 
 test('group extraction keeps codes with shared prefixes separate', () => {
   const book = workbookFrom([
-    ['ММТ-25-10А', '', 'ММТ-25-11', '', 'ММТ-25-15', '', 'ММТ-25-16'],
+    ['ММТ-25-10А (24)', '', 'ММТ-25-11', '', 'ММТ-25-15', '', 'ММТ-25-16'],
     ['БИВТ-26-6-10', '', 'БИВТ-26-6-11', '', 'МТМО-25-1-ИИ', '', 'ММТ-25-1']
   ]);
 
