@@ -61,7 +61,7 @@ function List({ items, subjects, onOpen }: { items: HW[]; subjects: Subject[]; o
       <h3 className="mb-2 px-1 text-xs font-medium uppercase tracking-wider text-muted">{label(d)}</h3>
       <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
         {hs.map(h => (
-          <button key={h.id} onClick={() => onOpen(h)} className={`block w-full px-4 py-3 text-left active:bg-line/60 ${h.is_private ? 'bg-muted/5' : ''}`}>
+          <button key={h.id} onClick={() => onOpen(h)} className={`task-row block w-full px-4 py-3 text-left active:bg-line/60 ${h.is_private ? 'bg-muted/5' : ''}`}>
             <div className="flex flex-wrap items-center gap-2"><span className={`rounded-md px-2 py-0.5 text-xs font-medium ${h.is_private ? 'bg-muted/15 text-muted' : 'bg-accent/10 text-accent'}`}>{subjectLabel(subjects.find(s => s.id === h.subject_id)?.name ?? h.subject_name)}</span>{h.is_private && <span className="rounded-md bg-muted/15 px-2 py-0.5 text-[11px] font-medium text-muted">Личное</span>}</div>
             <div className="mt-0.5 line-clamp-2 text-[15px] leading-snug">{h.description}</div>
             {h.progress_status && <div className={`mt-2 text-xs font-medium ${h.progress_status === 'done' ? 'text-emerald-600' : 'text-amber-600'}`}>{PROGRESS_LABEL[h.progress_status]}</div>}
@@ -520,7 +520,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
       </div>
       <div className="grid grid-cols-7 text-center text-xs text-muted">{['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => <div key={d} className="py-2">{d}</div>)}</div>
       <div className="grid grid-cols-7 gap-y-1">{cells.map((d, i) => d === null ? <div key={i} /> : (
-        <button key={i} onClick={() => setSel(key(d))} className={`mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'bg-accent text-white' : lessonsForDate(new Date(key(d) + 'T12:00:00')).length ? 'bg-blue-500/5 font-medium text-blue-700/85 dark:text-blue-300/85' : key(d) === todayKey ? 'font-semibold text-accent' : ''}`}>
+        <button key={i} onClick={() => setSel(key(d))} className={`calendar-day mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'is-selected bg-accent text-white' : lessonsForDate(new Date(key(d) + 'T12:00:00')).length ? 'has-lessons bg-blue-500/5 font-medium text-blue-700/85 dark:text-blue-300/85' : key(d) === todayKey ? 'is-today font-semibold text-accent' : ''}`}>
           {d}<span className="mt-0.5 flex h-1 gap-0.5">
             {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
             {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-pink-500'}`} />}
@@ -542,14 +542,14 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         </div>}
         {dayLessons.length > 0 && <section className="mb-4">
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
-          <div className="space-y-2">{dayLessons.map((lesson, i) => <button type="button" key={lesson.id ?? i} onClick={() => onLessonHomework(sel, lesson.subject)} className="block w-full rounded-xl border border-line bg-card px-3 py-3 text-left active:bg-line/60">
+          <div className="space-y-2">{dayLessons.map((lesson, i) => <button type="button" key={lesson.id ?? i} onClick={() => onLessonHomework(sel, lesson.subject)} className="lesson-card block w-full rounded-xl border border-line bg-card px-3 py-3 text-left active:bg-line/60">
             <div className="text-xs font-medium text-accent">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>{lesson.lesson_type && <div className="mt-1 text-xs font-medium text-accent">{lesson.lesson_type}</div>}{lesson.subgroup && lesson.subgroup !== 'both' && <div className="mt-1 text-xs text-muted">Подгруппа {lesson.subgroup}</div>}
             {(lesson.teacher || lesson.room) && <div className="mt-1 text-xs text-muted">{[lesson.teacher, lesson.room].filter(Boolean).join(' · ')}</div>}
           </button>)}</div>
         </section>}
         {homeworkError && <p role="alert" className="mb-2 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-500">Не удалось загрузить задания: {homeworkError}</p>}
         {eventError && <p className="mb-2 text-sm text-red-500">{eventError}</p>}
-        {dayEvents.map(event => <div key={event.id} className="mb-3 rounded-2xl border border-line bg-card p-4">
+        {dayEvents.map(event => <div key={event.id} className="event-card mb-3 rounded-2xl border border-line bg-card p-4">
           <div className="text-xs font-medium text-pink-600 dark:text-pink-400">СОБЫТИЕ · {new Date(event.scheduled_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
           <div className="mt-1 font-medium">{event.title}</div>{event.body && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{event.body}</p>}
           <div className="mt-3 flex items-center justify-end gap-4 text-xs">
@@ -816,7 +816,7 @@ export default function App() {
   const reminderDone = () => { setRev(r => r + 1); setReminderEdit(null); setEventCreate(false); setEventDate(null); setTab('notifications'); };
   const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setEventCreate(false); setEventDate(null); setHomeworkDate(null); setTab(t); };
 
-  return <div className="mx-auto min-h-[100dvh] max-w-xl px-4 pb-32 pt-[max(1.5rem,env(safe-area-inset-top))]">
+  return <div className="app-page mx-auto min-h-[100dvh] max-w-xl px-4 pb-32 pt-[max(1.5rem,env(safe-area-inset-top))]">
     {keyboardOpen && <button type="button" onPointerDown={e => e.preventDefault()} onClick={() => { const active = document.activeElement; if (active instanceof HTMLElement) active.blur(); setKeyboardOpen(false); }} className="fixed right-4 top-[max(0.75rem,env(safe-area-inset-top))] z-50 rounded-full border border-line bg-card px-4 py-2 text-sm font-medium shadow-lg">Готово</button>}
     {eventCreate ? <EventForm key={eventDate ?? 'event'} initialDate={eventDate} onDone={reminderDone} onCancel={() => { setEventCreate(false); setEventDate(null); }} /> : homeworkDate ? <Form key={homeworkDate + (homeworkSubject ?? '')} subjects={subjects} defaultDate={homeworkDate} presetSubject={homeworkSubject ?? undefined} onDone={done} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} isAdmin={g.role === 'admin'} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
       : open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
@@ -828,7 +828,7 @@ export default function App() {
       : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} subjects={subjects} onDeleteSubject={id => setSubjects(prev => prev.filter(s => s.id !== id))} onDeleteGroup={() => { const remaining = me.groups.filter(x => x.id !== g.id); setMe({ ...me, groups: remaining }); setUnread(0); if (remaining.length) pick(remaining[0]); else { gid = 0; try { localStorage.removeItem('gid'); } catch {} setG(null); setSubjects([]); setOpen(null); setAdding(false); setTab('assignments'); } }} onPick={pick} onAdd={() => setAdding(true)}
           onProfileChange={u => setMe(prev => prev ? { ...prev, user: u } : prev)}
           onGroupChange={next => { setG(next); setMe(prev => prev ? { ...prev, groups: prev.groups.map(x => x.id === next.id ? next : x) } : prev); }} />}
-    {!keyboardOpen && <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    {!keyboardOpen && <nav className="app-bottom-nav fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <div className="mx-auto grid max-w-xl grid-cols-4 items-center py-1.5">
         {NAV.map(([t, l, ic]) => <button key={t} onClick={() => go(t)} aria-label={l} className={`flex flex-col items-center gap-0.5 py-1.5 ${tab === t && !open ? 'text-accent' : 'text-muted'}`}>
           <span className="relative"><Ico>{ic}</Ico>{t === "notifications" && unread > 0 && <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] text-white">{unread > 9 ? "9+" : unread}</span>}</span><span className="hidden text-[10px] min-[380px]:block">{l}</span></button>)}
