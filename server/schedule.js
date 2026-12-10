@@ -15,9 +15,21 @@ const INSTITUTES = [
   'Институт физики и квантовой инженерии'
 ];
 const norm = value => String(value ?? '').replace(/&nbsp;|&#160;/g, ' ').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/[\u00ad\u200b]/g, '').replace(/\s+/g, ' ').trim();
-const groupPattern = /[А-ЯЁA-Z]{1,8}\d{0,2}\s*[-–—]\s*\d{1,2}\s*[-–—]\s*\d(?:\s*[-–—]\s*\d{1,2})?/gu;
-const isGroup = value => [...String(value ?? '').matchAll(groupPattern)].length > 0;
-const canonicalGroup = value => String(value).toUpperCase().replace(/\s*[-–—]\s*/g, '-').replace(/\s+/g, ' ').trim();
+// Match the complete group code, including numeric/letter suffixes. The trailing
+// boundary prevents ММТ-25-1 from matching ММТ-25-10А or ММТ-25-11.
+const groupPattern = /(?<![А-ЯЁA-Z0-9])[А-ЯЁA-Z]{1,8}\d{0,2}\s*[-–—]\s*\d{1,2}\s*[-–—]\s*\d{1,2}[А-ЯЁA-Z]?(?:\s*[-–—]\s*(?:\d{1,2}|[А-ЯЁA-Z]{1,4}))?(?![А-ЯЁA-Z0-9])/gu;
+const canonicalGroup = value => String(value ?? '')
+  .normalize('NFKC')
+  .toUpperCase()
+  .replace(/[–—]/g, '-')
+  .replace(/\s*-/g, '-')
+  .replace(/-\s*/g, '-')
+  .replace(/\s+/g, '')
+  .trim();
+const groupCodesIn = value => [...String(value ?? '').matchAll(new RegExp(groupPattern.source, 'gu'))]
+  .map(match => canonicalGroup(match[0]));
+const isGroup = value => groupCodesIn(value).length > 0;
+const isExactGroupCell = (value, target) => canonicalGroup(norm(value)) === target;
 
 const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'schedule');
 const CATALOG_FILE = path.join(DATA_DIR, 'catalog.json');
@@ -30,9 +42,9 @@ function sheetRows(book, sheetName) {
 export function extractGroups(book) {
   const found = new Set();
   for (const name of book.SheetNames) {
-    if (isGroup(name)) [...name.matchAll(groupPattern)].forEach(m => found.add(canonicalGroup(m[0])));
+    for (const code of groupCodesIn(name)) found.add(code);
     for (const row of sheetRows(book, name)) for (const cell of row) {
-      if (isGroup(cell)) [...String(cell).matchAll(groupPattern)].forEach(m => found.add(canonicalGroup(m[0])));
+      for (const code of groupCodesIn(cell)) found.add(code);
     }
   }
   return [...found].sort((a,b) => a.localeCompare(b, 'ru'));
@@ -102,15 +114,15 @@ export function extractGroupSubjects(book, group) {
     // Find the first header row for this group, then read columns only from that row.
     // Collecting matching columns from every later row mixes repeated timetable blocks
     // and can create several unrelated lessons at the same time.
-    const groupRow = rows.findIndex(row => row.some(cell =>
-      isGroup(cell) && [...String(cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target)
-    ));
+    // Header cells and group-specific sheet names must equal the requested code.
+    // Substring matching here merged neighbouring groups with shared prefixes.
+    const groupRow = rows.findIndex(row => row.some(cell => isExactGroupCell(cell, target)));
     let groupColumns = groupRow >= 0
       ? (rows[groupRow] ?? []).map((cell, ci) => ({ cell, ci }))
-          .filter(x => isGroup(x.cell) && [...String(x.cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target))
+          .filter(x => isExactGroupCell(x.cell, target))
           .map(x => x.ci)
       : [];
-    const sheetIsGroup = isGroup(sheetName) && [...sheetName.matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target);
+    const sheetIsGroup = isExactGroupCell(sheetName, target);
     // MISIS group headers are merged across two subgroup columns. The next row marks
     // subgroup 1 and 2; include both subject columns, not only the left one.
     if (groupRow >= 0) {
@@ -229,66 +241,6 @@ export function extractGroupSubjects(book, group) {
 
 
 
-
-// Temporary source-layout inspector used by the schedule sync workflow while auditing
-// ambiguous workbook layouts. It returns only the target group's sheet rows and columns.
-export function inspectGroupScheduleLayout(buffer, group) {
-  const book = XLSX.read(Buffer.from(buffer), { type: 'buffer', cellDates: false });
-  const target = canonicalGroup(group);
-  const reports = [];
-  for (const sheetName of book.SheetNames) {
-    const rows = sheetRows(book, sheetName);
-    const groupRow = rows.findIndex(row => row.some(cell =>
-      isGroup(cell) && [...String(cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target)
-    ));
-    if (groupRow < 0) continue;
-    const matchCols = (rows[groupRow] ?? []).map((cell, ci) => ({ cell, ci }))
-      .filter(x => isGroup(x.cell) && [...String(x.cell).matchAll(groupPattern)].some(m => canonicalGroup(m[0]) === target))
-      .map(x => x.ci);
-    const merges = book.Sheets[sheetName]?.['!merges'] ?? [];
-    const selected = new Set();
-    for (const ci of matchCols) {
-      for (let col = Math.max(0, ci - 3); col <= ci + 7; col++) selected.add(col);
-      for (const range of merges) {
-        if (range.s.r <= groupRow && range.e.r >= groupRow && ci >= range.s.c && ci <= range.e.c) {
-          for (let col = range.s.c; col <= range.e.c; col++) selected.add(col);
-        }
-      }
-    }
-    const start = Math.max(0, groupRow - 3);
-    const end = Math.min(rows.length, groupRow + 80);
-    const rowsOut = [];
-    for (let ri = start; ri < end; ri++) {
-      const row = rows[ri] ?? [];
-      const values = row.map((cell, ci) => ({ col: ci, value: norm(cell) }))
-        .filter(x => x.value && (selected.has(x.col) || DAY.test(x.value) || TIME.test(x.value) || /недел|верхн|нижн|четн|нечетн/i.test(x.value)));
-      if (values.length) rowsOut.push({ row: ri + 1, values });
-    }
-    reports.push({
-      sheet: sheetName,
-      range: book.Sheets[sheetName]?.['!ref'] ?? null,
-      groupRow: groupRow + 1,
-      matchCols,
-      parserGroupColumns: (() => {
-        const expanded = new Set(matchCols);
-        const subgroupHeader = rows[groupRow + 1] ?? [];
-        const header = rows[groupRow] ?? [];
-        for (const ci of matchCols) {
-          let stop = header.length;
-          for (let next = ci + 1; next < header.length; next++) if (isGroup(header[next])) { stop = next; break; }
-          for (let col = ci; col < stop; col++) if (/^[12]$/.test(norm(subgroupHeader[col]))) expanded.add(col);
-        }
-        return [...expanded].sort((a,b) => a-b);
-      })(),
-      header: (rows[groupRow] ?? []).map((v, col) => ({ col, value: norm(v) })).filter(x => x.value),
-      subgroupHeader: (rows[groupRow + 1] ?? []).map((v, col) => ({ col, value: norm(v) })).filter(x => x.value),
-      merges: merges.filter(range => range.s.r <= groupRow + 1 && range.e.r >= groupRow - 1 &&
-        matchCols.some(ci => ci >= range.s.c && ci <= range.e.c)).map(range => XLSX.utils.encode_range(range)),
-      rows: rowsOut
-    });
-  }
-  return reports;
-}
 
 export function parseScheduleWorkbook(buffer, source = '') {
   const book = XLSX.read(Buffer.from(buffer), { type: 'buffer', cellDates: false });
