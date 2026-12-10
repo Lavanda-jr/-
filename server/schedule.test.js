@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import XLSX from 'xlsx';
-import { extractGroups, extractGroupSubjects } from './schedule.js';
+import { extractGroups, extractGroupSubjects, findUniqueInstituteForGroup } from './schedule.js';
 
 function workbookFrom(rows, sheetName = 'Расписание') {
   const book = XLSX.utils.book_new();
@@ -48,4 +48,20 @@ test('group-specific multi-part codes remain extractable', () => {
   ], 'МТМО-25-1-ИИ');
   assert.deepEqual(extractGroups(book), ['МТМО-25-1-ИИ']);
   assert.equal(extractGroupSubjects(book, 'МТМО-25-1-ИИ').lessons.length, 1);
+});
+
+test('a removed group is remapped only when its exact code is unique', () => {
+  const catalog = {
+    institutes: [
+      { name: 'Горный институт', groups: ['ММТ-25-1', 'ММТ-25-19'] },
+      { name: 'Институт технологий', groups: ['ММТ-25-10А', 'ММТ-25-11'] }
+    ]
+  };
+
+  assert.equal(findUniqueInstituteForGroup(catalog, 'ММТ-25-1'), 'Горный институт');
+  assert.equal(findUniqueInstituteForGroup(catalog, 'ММТ-25-10А'), 'Институт технологий');
+  assert.equal(findUniqueInstituteForGroup(catalog, 'ММТ-25-1 '), 'Горный институт');
+
+  catalog.institutes.push({ name: 'Другой институт', groups: ['ММТ-25-1'] });
+  assert.equal(findUniqueInstituteForGroup(catalog, 'ММТ-25-1'), null);
 });

@@ -8,7 +8,7 @@ import pg from 'pg';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { getScheduleCatalog, importGroupSchedule, refreshScheduleCatalog } from './schedule.js';
+import { findUniqueInstituteForGroup, getScheduleCatalog, importGroupSchedule, refreshScheduleCatalog } from './schedule.js';
 pg.types.setTypeParser(1082, v => v); // DATE как строка YYYY-MM-DD
 
 const { BOT_TOKEN, DATABASE_URL, PORT = 3000 } = process.env;
@@ -538,10 +538,24 @@ app.get('/api/schedule/current', wrap(async (req, res) => {
   // Update already-linked groups when a newer bundled MISIS file ships with the deployment.
   if (group?.schedule_institute && group?.schedule_group) {
     try {
-      const parsed = await importGroupSchedule(pool, group.schedule_institute, group.schedule_group);
+      let resolvedInstitute = group.schedule_institute;
+      let parsed;
+      try {
+        parsed = await importGroupSchedule(pool, resolvedInstitute, group.schedule_group);
+      } catch (error) {
+        // Old catalog versions could expose a group under a neighbouring prefix.
+        // Remap only when the exact code now belongs to one institute unambiguously.
+        if (!String(error?.message || '').includes('Группа не найдена в локальном каталоге этого института.')) throw error;
+        const catalog = await getScheduleCatalog();
+        const uniqueInstitute = findUniqueInstituteForGroup(catalog, group.schedule_group);
+        if (!uniqueInstitute || uniqueInstitute === resolvedInstitute) throw error;
+        resolvedInstitute = uniqueInstitute;
+        parsed = await importGroupSchedule(pool, resolvedInstitute, group.schedule_group);
+      }
       const catalogVersion = parsed.catalog_generated_at ? new Date(parsed.catalog_generated_at).getTime() : 0;
       const savedVersion = group.schedule_synced_at ? new Date(group.schedule_synced_at).getTime() : 0;
-      const scheduleChanged = catalogVersion > savedVersion;
+      const instituteChanged = resolvedInstitute !== group.schedule_institute;
+      const scheduleChanged = instituteChanged || catalogVersion > savedVersion;
       const { rows: [subjectState] } = await pool.query(
         `SELECT
            EXISTS (
@@ -572,10 +586,16 @@ app.get('/api/schedule/current', wrap(async (req, res) => {
                 [req.gid, lesson.day, lesson.time, lesson.subject, lesson.teacher, lesson.room, lesson.week_type || 'both', lesson.lesson_type || '', lesson.subgroup || 'both', lesson.source_sheet, lesson.source_row]
               );
             }
-            await client.query('UPDATE groups SET schedule_source=$1,schedule_synced_at=$2 WHERE id=$3', [parsed.source, parsed.catalog_generated_at, req.gid]);
+            await client.query(
+              'UPDATE groups SET schedule_institute=$1,schedule_source=$2,schedule_synced_at=$3 WHERE id=$4',
+              [resolvedInstitute, parsed.source, parsed.catalog_generated_at, req.gid]
+            );
           }
           await client.query('COMMIT');
-          if (scheduleChanged) group.schedule_synced_at = parsed.catalog_generated_at;
+          if (scheduleChanged) {
+            group.schedule_institute = resolvedInstitute;
+            group.schedule_synced_at = parsed.catalog_generated_at;
+          }
         } catch (error) {
           await client.query('ROLLBACK');
           throw error;

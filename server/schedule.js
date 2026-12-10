@@ -292,6 +292,17 @@ export async function getScheduleCatalog() {
   };
 }
 
+export function findUniqueInstituteForGroup(catalog, group) {
+  const target = canonicalGroup(group);
+  const matches = (catalog?.institutes ?? []).filter(institute =>
+    (institute.groups ?? []).some(candidate => {
+      const code = typeof candidate === 'string' ? candidate : candidate?.code;
+      return canonicalGroup(code) === target;
+    })
+  );
+  return matches.length === 1 ? matches[0].name : null;
+}
+
 export async function importGroupSchedule(_pool, institute, group) {
   const data = await readStaticCatalog();
   const item = data.institutes.find(x => x.name === institute);
