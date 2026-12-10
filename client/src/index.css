@@ -115,3 +115,12 @@ button, input, textarea, select, summary { -webkit-tap-highlight-color: transpar
     transition: none !important;
   }
 }
+
+.app-page .calendar-day.is-holiday:not(.is-selected) {
+  color: #d04444;
+  background: color-mix(in srgb, #e34b4b 7%, transparent);
+}
+[data-theme=dark] .app-page .calendar-day.is-holiday:not(.is-selected) {
+  color: #ff9292;
+  background: color-mix(in srgb, #ff6b6b 10%, transparent);
+}
