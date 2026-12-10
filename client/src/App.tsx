@@ -73,25 +73,39 @@ function List({ items, subjects, onOpen }: { items: HW[]; subjects: Subject[]; o
 const primaryActionClass = 'shrink-0 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-accent/30 active:scale-95';
 
 function All({ subjects, groupId, onOpen, onCreate, rev }: { subjects: Subject[]; groupId: number; onOpen: (h: HW) => void; onCreate: () => void; rev: number }) {
-  const [q, setQ] = useState(''), [sub, setSub] = useState(0), [from, setFrom] = useState(''), [items, setItems] = useState<HW[]>([]), [loadError, setLoadError] = useState('');
-  useEffect(() => { setSub(0); }, [groupId]);
+  const [q, setQ] = useState(''), [sub, setSub] = useState(0), [from, setFrom] = useState('');
+  const [progress, setProgress] = useState<'all' | 'not_started' | 'in_progress' | 'done'>('all');
+  const [hideDone, setHideDone] = useState(false), [items, setItems] = useState<HW[]>([]), [loadError, setLoadError] = useState('');
+  useEffect(() => { setSub(0); setProgress('all'); setHideDone(false); }, [groupId]);
   useEffect(() => {
     let active = true;
     setItems([]); setLoadError('');
     const p = new URLSearchParams(); if (q) p.set('q', q); if (sub) p.set('subject', String(sub)); if (from) p.set('from', from);
+    if (progress !== 'all') p.set('progress', progress);
+    if (hideDone) p.set('hide_done', '1');
     const t = setTimeout(() => api<HW[]>('/homework?' + p).then(result => { if (active) setItems(result); }).catch((error: Error) => { if (active) setLoadError(error.message || 'Не удалось загрузить задания'); }), 250);
     return () => { active = false; clearTimeout(t); };
-  }, [q, sub, from, rev, groupId]);
+  }, [q, sub, from, progress, hideDone, rev, groupId]);
   return <div>
     <div className="mb-4 flex items-center justify-between gap-3"><h1 className="text-3xl font-semibold tracking-tight">Все задания</h1><button onClick={onCreate} className={primaryActionClass}>＋ Задание</button></div>
-    <input value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск" className="mb-3 w-full rounded-xl border border-line bg-card px-4 py-2.5 outline-none focus:border-accent" />
-    <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-3 py-2">
+    <input value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск по заданиям и предметам" className="mb-3 w-full rounded-xl border border-line bg-card px-4 py-2.5 outline-none focus:border-accent" />
+    <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-3 py-2">
       <label htmlFor="assignments-subject-filter" className="text-sm text-muted">Предмет</label>
       <select id="assignments-subject-filter" value={sub} onChange={e => setSub(Number(e.target.value))} className="max-w-[70%] rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg">
         <option value={0}>Все предметы</option>
         {subjects.map(s => <option key={s.id} value={s.id}>{subjectLabel(s.name)}</option>)}
       </select>
     </div>
+    <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-3 py-2">
+      <label htmlFor="assignments-progress-filter" className="text-sm text-muted">Статус</label>
+      <select id="assignments-progress-filter" value={progress} onChange={e => setProgress(e.target.value as typeof progress)} className="max-w-[70%] rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg">
+        <option value="all">Все задания</option><option value="not_started">Не начинал</option><option value="in_progress">В процессе</option><option value="done">Выполнено</option>
+      </select>
+    </div>
+    <label className="mb-4 flex items-center gap-2 px-1 text-sm text-muted">
+      <input type="checkbox" checked={hideDone} onChange={e => setHideDone(e.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
+      Скрывать выполненные
+    </label>
     <div className="mb-6 flex min-h-10 items-center gap-3 text-sm text-muted">
       <label className="flex items-center gap-2">Срок от <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" /></label>
       {from && <button type="button" onClick={() => setFrom('')} className="text-accent">Сбросить</button>}
@@ -525,7 +539,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
           <div className="space-y-2">{dayLessons.map((lesson, i) => <button type="button" key={lesson.id ?? i} onClick={() => onLessonHomework(sel, lesson.subject)} className="block w-full rounded-xl border border-line bg-card px-3 py-3 text-left active:bg-line/60">
             <div className="text-xs font-medium text-accent">{lesson.time_label || 'Время не указано'}</div><div className="mt-1 font-medium">{lesson.subject}</div>{lesson.lesson_type && <div className="mt-1 text-xs font-medium text-accent">{lesson.lesson_type}</div>}{lesson.subgroup && lesson.subgroup !== 'both' && <div className="mt-1 text-xs text-muted">Подгруппа {lesson.subgroup}</div>}
-            {(lesson.teacher || lesson.room) && <div className="mt-1 text-xs text-muted">{lesson.room}</div>}
+            {(lesson.teacher || lesson.room) && <div className="mt-1 text-xs text-muted">{[lesson.teacher, lesson.room].filter(Boolean).join(' · ')}</div>}
           </button>)}</div>
         </section>}
         {homeworkError && <p role="alert" className="mb-2 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-500">Не удалось загрузить задания: {homeworkError}</p>}
