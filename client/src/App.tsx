@@ -856,7 +856,6 @@ function ReminderForm({ onDone, onCancel, initial, isAdmin }: { onDone: () => vo
 type NotificationItem = { id: string; homework_id: number | null; type: 'homework_created' | 'homework_updated' | 'homework_deleted' | 'custom_reminder' | 'group_event'; created_by?: string | null; broadcast_id?: string | null; title: string; body: string; created_at: string; scheduled_at?: string | null; read_at: string | null };
 function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, onEditReminder, onEditEvent, userId, isAdmin }: { rev: number; onUnreadChange: (n: number) => void; onOpen: (h: HW) => void; onCreate: () => void; onCreateEvent: () => void; onEditReminder: (item: NotificationItem) => void; onEditEvent: (item: NotificationItem) => void; userId: string; isAdmin: boolean }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
-  const [filter, setFilter] = useState<'events' | 'reminders'>('events');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const load = useCallback(() => {
@@ -875,27 +874,43 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
     } catch (e: any) { setError(e.message); }
   };
   const openItem = async (item: NotificationItem) => {
-    if (item.type === 'custom_reminder') { if (!item.created_by || String(item.created_by) === userId) onEditReminder(item); else if (!item.read_at) await markRead(item.id); return; }
+    if (item.type === 'group_event') {
+      if (isAdmin) onEditEvent(item);
+      else if (!item.read_at) await markRead(item.id);
+      return;
+    }
+    if (item.type === 'custom_reminder') {
+      if (!item.created_by || String(item.created_by) === userId) onEditReminder(item);
+      else if (!item.read_at) await markRead(item.id);
+      return;
+    }
     if (!item.read_at) await markRead(item.id);
     if (item.homework_id) {
       try { onOpen(await api<HW>(`/homework/${item.homework_id}`)); }
       catch { setError('Это задание уже недоступно'); }
     }
   };
-  const hideEvent = async (id: string) => {
-    try { await api('/events/' + id + '/hide', { method: 'PATCH' }); setItems(prev => prev.filter(x => x.id !== id)); }
-    catch (e: any) { setError(e.message); }
+  const hideNotification = async (id: string) => {
+    try {
+      await api('/notifications/' + id + '/hide', { method: 'PATCH' });
+      const hidden = items.find(x => x.id === id);
+      setItems(prev => prev.filter(x => x.id !== id));
+      if (hidden && !hidden.read_at && (hidden.type !== 'custom_reminder' || !hidden.scheduled_at || new Date(hidden.scheduled_at) <= new Date())) {
+        onUnreadChange(Math.max(0, items.filter(x => !x.read_at && (x.type !== 'custom_reminder' || !x.scheduled_at || new Date(x.scheduled_at) <= new Date())).length - 1));
+      }
+    } catch (e: any) { setError(e.message); }
   };
   const deleteEvent = (id: string) => {
     const remove = async (ok: boolean) => {
       if (!ok) return;
-      try { await api('/events/' + id, { method: 'DELETE' }); setItems(prev => prev.filter(x => x.id !== id)); }
-      catch (e: any) { setError(e.message); }
+      try {
+        await api('/events/' + id, { method: 'DELETE' });
+        setItems(prev => prev.filter(x => x.id !== id));
+      } catch (e: any) { setError(e.message); }
     };
     if (tg?.showConfirm) tg.showConfirm('Удалить событие у всех участников?', remove);
     else remove(window.confirm('Удалить событие у всех участников?'));
   };
-  const visibleItems = items.filter(item => filter === 'reminders' ? item.type === 'custom_reminder' : item.type !== 'custom_reminder');
   const markAll = async () => {
     try {
       await api('/notifications/read-all', { method: 'PATCH' });
@@ -903,6 +918,8 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
       onUnreadChange(0);
     } catch (e: any) { setError(e.message); }
   };
+  const unreadCount = items.filter(x => !x.read_at && (x.type !== 'custom_reminder' || !x.scheduled_at || new Date(x.scheduled_at) <= new Date())).length;
+  const typeLabel = (item: NotificationItem) => item.type === 'group_event' ? 'Событие' : item.type === 'custom_reminder' ? 'Напоминание' : 'Задание';
   return <div className="fade">
     <div className="mb-5 flex items-center justify-between gap-3">
       <h1 className="text-3xl font-semibold tracking-tight">Уведомления</h1>
@@ -911,48 +928,34 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
       {isAdmin && <button onClick={onCreateEvent} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium active:bg-line/60">＋ Общее событие</button>}
       <button onClick={onCreate} className="flex-1 rounded-xl border border-line bg-card px-3 py-3 text-sm font-medium active:bg-line/60">＋ {isAdmin ? 'Общее напоминание' : 'Личное напоминание'}</button>
     </div>
-    <div className="mb-4 flex rounded-xl border border-line bg-card p-1">
-      {([['events','События'],['reminders','Напоминания']] as const).map(([key,title]) => <button key={key} onClick={() => setFilter(key)} className={`flex-1 rounded-lg py-2 text-sm ${filter===key?'bg-accent text-white':'text-muted'}`}>{title}</button>)}
-    </div>
-    {!!items.some(x => !x.read_at && (!x.scheduled_at || new Date(x.scheduled_at) <= new Date())) && <div className="mb-3 text-right"><button onClick={markAll} className="text-sm text-accent">Прочитать все</button></div>}
+    {!!unreadCount && <div className="mb-3 text-right"><button onClick={markAll} className="text-sm text-accent">Прочитать все</button></div>}
     {error && <p className="mb-3 text-sm text-red-500">{error}</p>}
     {loading ? <p className="py-12 text-center text-muted">Загрузка…</p>
-      : !visibleItems.length ? <div className="py-16 text-center text-muted"><div className="mb-3 flex justify-center text-muted"><Ico><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></Ico></div>{filter==='reminders'?'Напоминаний пока нет':'Событий пока нет'}</div>
+      : !items.length ? <div className="py-16 text-center text-muted"><div className="mb-3 flex justify-center text-muted"><Ico><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></Ico></div>Уведомлений пока нет</div>
       : <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
-        {visibleItems.map(item => item.type === 'group_event'
-          ? <div key={item.id} className={`px-4 py-4 ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
-              <button onClick={() => isAdmin ? onEditEvent(item) : markRead(item.id)} className="block w-full text-left">
-                <div className="flex items-start gap-3">
-                  <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at ? 'bg-transparent' : 'bg-accent'}`} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-medium">{item.title}</span>
-                    {item.body && <span className="mt-1 block text-sm text-muted">{item.body}</span>}
-                    <span className="mt-2 block text-xs text-muted">{new Date(item.scheduled_at || item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{item.scheduled_at && new Date(item.scheduled_at) < new Date() ? ' · прошло' : ''}</span>
-                    {isAdmin && <span className="mt-1 block text-xs text-accent">Открыть и изменить →</span>}
-                  </span>
-                </div>
-              </button>
-              <div className="mt-3 flex justify-end gap-4 text-xs">
-                <button onClick={() => hideEvent(item.id)} className="text-muted">Скрыть у себя</button>
-                {isAdmin && <button onClick={() => deleteEvent(item.id)} className="text-red-500">Удалить у всех</button>}
-              </div>
+        {items.map(item => <div key={item.id} className={`px-4 py-4 ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
+          <button onClick={() => openItem(item)} className="block w-full text-left">
+            <div className="flex items-start gap-3">
+              <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at || (item.type === 'custom_reminder' && item.scheduled_at && new Date(item.scheduled_at)>new Date()) ? 'bg-transparent' : 'bg-accent'}`} />
+              <span className="min-w-0 flex-1">
+                <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted">{typeLabel(item)}</span>
+                <span className="block font-medium">{item.title}</span>
+                {item.body && <span className="mt-1 block text-sm text-muted">{item.body}</span>}
+                <span className="mt-2 block text-xs text-muted">{item.type === 'custom_reminder' && item.scheduled_at ? (new Date(item.scheduled_at)>new Date()?'Запланировано на ':'Напомнить: ') : ''}{new Date(item.scheduled_at || item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{(item.type === 'group_event' || item.type === 'custom_reminder') && item.scheduled_at && new Date(item.scheduled_at) < new Date() ? ' · прошло' : ''}</span>
+                {item.type === 'group_event' && isAdmin && <span className="mt-1 block text-xs text-accent">Открыть и изменить →</span>}
+                {item.type === 'custom_reminder' && (!item.created_by || String(item.created_by) === userId) && <span className="mt-1 block text-xs text-accent">Открыть и изменить →</span>}
+                {(item.type === 'homework_created' || item.type === 'homework_updated') && item.homework_id && <span className="mt-1 block text-xs text-accent">Открыть задание →</span>}
+              </span>
             </div>
-          : <button key={item.id} onClick={() => openItem(item)}
-              className={`block w-full px-4 py-4 text-left ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
-              <div className="flex items-start gap-3">
-                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at || (item.type === 'custom_reminder' && item.scheduled_at && new Date(item.scheduled_at)>new Date()) ? 'bg-transparent' : 'bg-accent'}`} />
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{item.title}</span>
-                  <span className="mt-1 block text-sm text-muted">{item.body || (item.type==='custom_reminder'?(item.created_by && String(item.created_by)!==userId?'Напоминание от администратора':isAdmin?'Напоминание для группы':'Личное напоминание'):'')}</span>
-                  <span className="mt-2 block text-xs text-muted">{item.type === 'custom_reminder' && item.scheduled_at ? (new Date(item.scheduled_at)>new Date()?'Запланировано на ':'Напомнить: ') : ''}{new Date(item.scheduled_at || item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-                  {item.type==='custom_reminder' && (!item.created_by || String(item.created_by)===userId) && <span className="mt-1 block text-xs text-accent">Открыть и изменить →</span>}
-                </span>
-              </div>
-            </button>)}
+          </button>
+          <div className="mt-3 flex justify-end gap-4 text-xs">
+            <button onClick={() => hideNotification(item.id)} className="text-muted">Убрать из списка</button>
+            {item.type === 'group_event' && isAdmin && <button onClick={() => deleteEvent(item.id)} className="text-red-500">Удалить у всех</button>}
+          </div>
+        </div>)}
       </div>}
   </div>;
 }
-
 const Ico = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
 const NAV: [Tab, string, ReactNode][] = [
   ['assignments', 'Задания', <path d="M3 10.5 12 3l9 7.5M5 9v12h14V9M9 21v-7h6v7" />],
