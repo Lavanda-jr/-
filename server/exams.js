@@ -62,7 +62,7 @@ function groupHeader(rows) {
 }
 
 function columnsForGroup(header, markerRow, nextGroupColumn) {
-  const end = nextGroupColumn ?? Number.MAX_SAFE_INTEGER;
+  const end = nextGroupColumn ?? Math.max(markerRow.length, header.ci + 1);
   const marked = [];
   for (let ci = header.ci; ci < end; ci++) {
     const marker = norm(markerRow[ci]);
