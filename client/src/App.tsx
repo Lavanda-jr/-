@@ -512,7 +512,7 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
       {admin && <div className="mt-3 border-t border-line pt-3"><label className="mb-2 block text-sm text-muted">Название группы в приложении</label><div className="flex gap-2"><input value={groupName} onChange={e => setGroupName(e.target.value)} maxLength={60} className={field + ' min-w-0'} /><button onClick={saveGroupName} className="shrink-0 rounded-xl bg-accent px-3 text-sm text-white">Сохранить</button></div>{groupError && <p className="mt-2 text-sm text-red-500">{groupError}</p>}</div>}
     </div>
     <details className="mt-5 rounded-2xl border border-line bg-card">
-      <summary className="cursor-pointer list-none px-4 py-4 font-medium">Мои группы <span className="float-right text-muted">⌄</span></summary>
+      <summary className="cursor-pointer list-none px-4 py-4 font-medium">Переключить группу <span className="float-right text-muted">⌄</span></summary>
       <div className="border-t border-line">
         {groups.map(x => <button key={x.id} onClick={() => onPick(x)} className="flex w-full items-center justify-between px-4 py-3 text-left">
           <span className={x.id === g.id ? 'font-medium' : ''}>{x.name}</span>
