@@ -468,7 +468,6 @@ async function canModify(req) {
 }
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-const MAX_GROUP_ATTACHMENT_BYTES = 250 * 1024 * 1024;
 const ALLOWED_ATTACHMENT_TYPES = new Map([
   ['.pdf', ['application/pdf']],
   ['.doc', ['application/msword', 'application/octet-stream']],
@@ -532,14 +531,6 @@ app.post('/api/homework/:id/attachments', express.raw({ type: 'application/octet
     [homeworkId]
   );
   if (fileCount.count >= 20) return res.status(413).json({ error: 'К одному заданию можно прикрепить не более 20 файлов' });
-  const { rows: [usage] } = await pool.query(
-    'SELECT COALESCE(sum(a.size_bytes),0)::bigint AS bytes FROM attachments a JOIN homework h ON h.id=a.homework_id WHERE h.group_id=$1 AND a.storage_data IS NOT NULL',
-    [req.gid]
-  );
-  if (Number(usage.bytes) + req.body.length > MAX_GROUP_ATTACHMENT_BYTES) {
-    return res.status(413).json({ error: 'В группе достигнут лимит хранения файлов (250 МБ)' });
-  }
-
   const { rows: [attachment] } = await pool.query(
     `INSERT INTO attachments (homework_id, kind, file_id, name, storage_data, mime_type, size_bytes, uploaded_by)
      VALUES ($1,$2,$3,$4,$5,$2,$6,$7)
