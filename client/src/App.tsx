@@ -973,13 +973,11 @@ export default function App() {
       const fullscreen = Boolean(tg?.isFullscreen);
       const safe = tg?.safeAreaInset ?? {};
       const content = tg?.contentSafeAreaInset ?? {};
-      const safeBottom = Math.max(0, Number(safe.bottom) || 0);
-      const contentBottom = Math.max(0, Number(content.bottom) || 0);
-      // Telegram's content safe area is the authoritative inset for its own overlays.
-      // Older clients may not expose it; reserve room in fullscreen as a conservative fallback.
-      const bottomClearance = contentBottom || (fullscreen ? Math.max(safeBottom, 72) : 0);
-      root.style.setProperty('--app-tg-safe-bottom', safeBottom + 'px');
-      root.style.setProperty('--app-tg-content-bottom', bottomClearance + 'px');
+      const safeTop = Math.max(0, Number(safe.top) || 0);
+      const contentTop = Math.max(0, Number(content.top) || 0);
+      // Keep the bottom layout untouched: Telegram's top overlay is the area that needs clearance.
+      const topClearance = contentTop || (fullscreen ? safeTop : 0);
+      root.style.setProperty('--app-tg-content-top', topClearance + 'px');
       root.dataset.telegramFullscreen = fullscreen ? 'true' : 'false';
     };
     const theme = () => (root.dataset.theme = tg?.colorScheme === 'dark' ? 'dark' : 'light');
@@ -1002,8 +1000,7 @@ export default function App() {
       tg?.offEvent?.('safeAreaChanged', syncTelegramLayout);
       tg?.offEvent?.('contentSafeAreaChanged', syncTelegramLayout);
       tg?.offEvent?.('viewportChanged', syncTelegramLayout);
-      root.style.removeProperty('--app-tg-safe-bottom');
-      root.style.removeProperty('--app-tg-content-bottom');
+      root.style.removeProperty('--app-tg-content-top');
       delete root.dataset.telegramFullscreen;
     };
   }, []);
@@ -1040,8 +1037,8 @@ export default function App() {
   const reminderDone = () => { setRev(r => r + 1); setReminderEdit(null); setEventCreate(false); setEventDate(null); setTab('notifications'); };
   const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setEventCreate(false); setEventDate(null); setHomeworkDate(null); setTab(t); };
 
-  return <div className="app-page mx-auto min-h-[100dvh] max-w-xl px-4 pb-[calc(8rem+var(--app-tg-content-bottom,0px)+var(--app-tg-safe-bottom,env(safe-area-inset-bottom)))] pt-[max(1.5rem,env(safe-area-inset-top))]">
-    {keyboardOpen && <button type="button" onPointerDown={e => e.preventDefault()} onClick={() => { const active = document.activeElement; if (active instanceof HTMLElement) active.blur(); setKeyboardOpen(false); }} className="fixed right-4 top-[max(0.75rem,env(safe-area-inset-top))] z-50 rounded-full border border-line bg-card px-4 py-2 text-sm font-medium shadow-lg">Готово</button>}
+  return <div className="app-page mx-auto min-h-[100dvh] max-w-xl px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-[calc(max(1.5rem,env(safe-area-inset-top))+var(--app-tg-content-top,0px))]">
+    {keyboardOpen && <button type="button" onPointerDown={e => e.preventDefault()} onClick={() => { const active = document.activeElement; if (active instanceof HTMLElement) active.blur(); setKeyboardOpen(false); }} className="fixed right-4 top-[calc(max(0.75rem,env(safe-area-inset-top))+var(--app-tg-content-top,0px))] z-50 rounded-full border border-line bg-card px-4 py-2 text-sm font-medium shadow-lg">Готово</button>}
     {eventCreate ? <EventForm key={eventDate ?? 'event'} initialDate={eventDate} onDone={reminderDone} onCancel={() => { setEventCreate(false); setEventDate(null); }} /> : homeworkDate ? <Form key={homeworkDate + (homeworkSubject ?? '')} subjects={subjects} defaultDate={homeworkDate} presetSubject={homeworkSubject ?? undefined} onDone={done} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} isAdmin={g.role === 'admin'} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
       : open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
       : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
@@ -1052,7 +1049,7 @@ export default function App() {
       : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} subjects={subjects} onDeleteSubject={id => setSubjects(prev => prev.filter(s => s.id !== id))} onDeleteGroup={() => { const remaining = me.groups.filter(x => x.id !== g.id); setMe({ ...me, groups: remaining }); setUnread(0); if (remaining.length) pick(remaining[0]); else { gid = 0; try { localStorage.removeItem('gid'); } catch {} setG(null); setSubjects([]); setOpen(null); setAdding(false); setTab('assignments'); } }} onPick={pick} onAdd={() => setAdding(true)}
           onProfileChange={u => setMe(prev => prev ? { ...prev, user: u } : prev)}
           onGroupChange={next => { setG(next); setMe(prev => prev ? { ...prev, groups: prev.groups.map(x => x.id === next.id ? next : x) } : prev); }} />}
-    {!keyboardOpen && <nav className="app-bottom-nav fixed inset-x-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ bottom: 'var(--app-tg-content-bottom, 0px)', paddingBottom: 'max(env(safe-area-inset-bottom), var(--app-tg-safe-bottom, 0px))' }}>
+    {!keyboardOpen && <nav className="app-bottom-nav fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl">
       <div className="mx-auto grid max-w-xl grid-cols-4 items-center py-1.5">
         {NAV.map(([t, l, ic]) => <button key={t} onClick={() => go(t)} aria-label={l} className={`flex flex-col items-center gap-0.5 py-1.5 ${tab === t && !open ? 'text-accent' : 'text-muted'}`}>
           <span className="relative"><Ico>{ic}</Ico>{t === "notifications" && unread > 0 && <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] text-white">{unread > 9 ? "9+" : unread}</span>}</span><span className="hidden text-[10px] min-[380px]:block">{l}</span></button>)}
