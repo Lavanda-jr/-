@@ -511,7 +511,7 @@ app.post('/api/homework/:id/attachments', express.raw({ type: 'application/octet
   if (!Number.isSafeInteger(homeworkId) || homeworkId <= 0) return res.status(400).json({ error: 'Некорректное задание' });
   const allowed = await canModify(req);
   if (allowed === 'missing') return res.status(404).json({ error: 'Задание не найдено' });
-  if (!allowed) return res.status(403).json({ error: 'Нет прав на добавление файлов к этому заданию' });
+  if (!canEditAny(req.role) || !allowed) return res.status(403).json({ error: 'Добавлять файлы могут только администраторы и редакторы' });
   if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ error: 'Выберите файл для загрузки' });
   if (req.body.length > MAX_ATTACHMENT_BYTES) return res.status(413).json({ error: 'Максимальный размер файла — 10 МБ' });
 
@@ -583,8 +583,8 @@ app.delete('/api/homework/:homeworkId/attachments/:attachmentId', wrap(async (re
   );
   if (!homework) return res.status(404).json({ error: 'Задание не найдено' });
   const owner = String(homework.created_by) === String(req.user.id);
-  if (homework.is_private ? !owner : !(canEditAny(req.role) || owner)) {
-    return res.status(403).json({ error: 'Нет прав на удаление файла' });
+  if (!canEditAny(req.role) || (homework.is_private && !owner)) {
+    return res.status(403).json({ error: 'Удалять файлы могут только администраторы и редакторы' });
   }
   const result = await pool.query('DELETE FROM attachments WHERE id=$1 AND homework_id=$2 AND storage_data IS NOT NULL', [attachmentId, homeworkId]);
   if (!result.rowCount) return res.status(404).json({ error: 'Файл не найден' });
