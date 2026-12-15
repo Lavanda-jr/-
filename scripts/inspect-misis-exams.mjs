@@ -1,4 +1,6 @@
-import XLSX from 'xlsx';
+import { createRequire } from 'node:module';
+const require = createRequire(new URL('../server/package.json', import.meta.url));
+const XLSX = require('xlsx');
 const PAGE = 'https://misis.ru/students/session/';
 const INSTITUTES = ['Институт базового образования','Институт биомедицинской инженерии','Горный институт','Институт компьютерных наук','Институт новых материалов','ПИШ МАСТ','Институт технологий','Институт физики и квантовой инженерии','Институт экономики и управления'];
 const html = await (await fetch(PAGE,{headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(30000)})).text();
