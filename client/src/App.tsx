@@ -507,24 +507,15 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
         </div>
       </div>
     </section>
-    <details className="rounded-2xl border border-line bg-card">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 font-medium"><span>Личные данные</span><span className="text-muted">⌄</span></summary>
-      <div className="border-t border-line p-4"><div className="mt-4 rounded-2xl border border-line bg-card p-4">
+    <details className="rounded-2xl border border-line bg-card"><summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 font-medium"><span>Личные данные</span><span className="text-muted">⌄</span></summary><div className="border-t border-line p-4"><div className="mt-4 rounded-2xl border border-line bg-card p-4">
       <label className="mb-2 block text-sm text-muted">Как тебя показывать в приложении</label>
       <div className="flex gap-2"><input value={nickname} onChange={e => setNickname(e.target.value)} maxLength={40} placeholder={me.first_name} className={field + ' min-w-0'} /><button onClick={saveNickname} className="shrink-0 rounded-xl bg-accent px-3 text-sm text-white">Сохранить</button></div>
       {profileError && <p className="mt-2 text-sm text-red-500">{profileError}</p>}
-    </div></div>
-    </details>
-    <details className="rounded-2xl border border-line bg-card">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 font-medium"><span>Мои группы</span><span className="text-muted">⌄</span></summary>
-      <div className="border-t border-line p-4"><div className="mt-4 rounded-2xl border border-line bg-card p-4">
+    </div></div></details>    <details className="rounded-2xl border border-line bg-card"><summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 font-medium"><span>Мои группы</span><span className="text-muted">⌄</span></summary><div className="border-t border-line p-4"><div className="mt-4 rounded-2xl border border-line bg-card p-4">
       <div className="flex items-center justify-between gap-3"><div className="min-w-0"><div className="text-xs text-muted">Текущая группа</div><div className="truncate text-lg font-semibold">{g.name}</div></div><span className="shrink-0 rounded-full bg-accent/10 px-3 py-1 text-xs font-medium text-accent">{ROLE[g.role]}</span></div>
       {admin && <div className="mt-3 border-t border-line pt-3"><label className="mb-2 block text-sm text-muted">Название группы в приложении</label><div className="flex gap-2"><input value={groupName} onChange={e => setGroupName(e.target.value)} maxLength={60} className={field + ' min-w-0'} /><button onClick={saveGroupName} className="shrink-0 rounded-xl bg-accent px-3 text-sm text-white">Сохранить</button></div>{groupError && <p className="mt-2 text-sm text-red-500">{groupError}</p>}</div>}
-    </div></div>
-    </details>
-    <details className="rounded-2xl border border-line bg-card">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 font-medium"><span>Учёба и расписание</span><span className="text-muted">⌄</span></summary>
-      <div className="border-t border-line p-4"><details className="mt-5 rounded-2xl border border-line bg-card">
+    </div>
+    <details className="mt-5 rounded-2xl border border-line bg-card">
       <summary className="cursor-pointer list-none px-4 py-4 font-medium">Мои группы <span className="float-right text-muted">⌄</span></summary>
       <div className="border-t border-line">
         {groups.map(x => <button key={x.id} onClick={() => onPick(x)} className="flex w-full items-center justify-between px-4 py-3 text-left">
@@ -532,8 +523,7 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
           <span className={`text-xs ${x.id === g.id ? 'text-accent' : 'text-muted'}`}>{x.id === g.id ? '● ' : ''}{ROLE[x.role]}</span></button>)}
         <button onClick={onAdd} className="w-full px-4 py-3 text-left text-accent">＋ Создать группу или войти по коду</button>
       </div>
-    </details>
-    <details className="mt-5 rounded-2xl border border-line bg-card">
+    </details></div></details>    <details className="rounded-2xl border border-line bg-card"><summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 font-medium"><span>Учёба и расписание</span><span className="text-muted">⌄</span></summary><div className="border-t border-line p-4"><details className="mt-5 rounded-2xl border border-line bg-card">
       <summary className="cursor-pointer list-none px-4 py-4 font-medium">Предметы группы · {subjects.length} <span className="float-right text-muted">⌄</span></summary>
       <div className="border-t border-line p-4">
         <p className="mb-3 text-xs text-muted">Здесь можно удалить случайно добавленные вручную предметы. Предметы из расписания управляются автоматически.</p>
@@ -561,11 +551,7 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
       {schedule?.schedule_group
         ? <><div className="font-medium">{schedule.schedule_group}</div><div className="mt-1 text-xs text-muted">{schedule.schedule_institute}</div><p className="mt-2 text-xs text-muted">Пары на конкретную дату смотри в календаре — с учётом недели и подгруппы.</p></>
         : <p className="text-sm text-muted">Администратор группы ещё не подключил расписание МИСИС.</p>}
-    </div></div>
-    </details>
-    {admin && <details className="rounded-2xl border border-line bg-card">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 font-medium"><span>Управление группой</span><span className="text-muted">⌄</span></summary>
-      <div className="space-y-4 border-t border-line p-4">
+    </div></div></details>    {admin && <details className="rounded-2xl border border-line bg-card"><summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 font-medium"><span>Управление группой</span><span className="text-muted">⌄</span></summary><div className="space-y-4 border-t border-line p-4">
       <details className="mt-5 rounded-2xl border border-line bg-card">
         <summary className="cursor-pointer list-none px-4 py-4 font-medium">Настройка расписания МИСИС <span className="float-right text-muted">⌄</span></summary>
         <div className="border-t border-line p-4">
@@ -594,30 +580,15 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
               : !filteredGroups.length ? <p className="p-3 text-sm text-muted">Ничего не найдено</p>
               : filteredGroups.map(code => <button key={code} disabled={scheduleBusy} onClick={() => importSchedule(code)} className={`block w-full border-b border-line px-3 py-2.5 text-left text-sm last:border-0 disabled:opacity-50 ${schedule?.schedule_group === code ? 'bg-accent/10 text-accent font-medium' : ''}`}>{code}{schedule?.schedule_group === code ? ' · выбрана' : ''}</button>)}
             </div></>}
-          {schedule?.schedule_group && <button onClick={() => setShowGroupPicker(false)} className="mt-2 text-sm text-muted">Отмена</button>}
-        {admin && <details className="rounded-2xl border border-line bg-card">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 text-sm text-muted"><span>Дополнительные действия</span><span>⌄</span></summary>
-      <div className="border-t border-line p-4">
-        <p className="text-sm font-medium">Удаление группы</p>
-        <p className="mt-1 text-xs leading-relaxed text-muted">Будут удалены группа, участники, задания, расписание и уведомления. Отменить это действие нельзя.</p>
-        {!deleteConfirmOpen
-          ? <button type="button" onClick={() => { setDeleteConfirmText(''); setDeleteConfirmOpen(true); }} className="mt-3 text-sm text-muted underline underline-offset-4">Перейти к удалению группы</button>
-          : <div className="mt-3 space-y-3 rounded-xl bg-bg p-3">
-              <p className="text-sm">Чтобы продолжить, введи точное название группы: <strong>{g.name}</strong></p>
-              <input value={deleteConfirmText} onChange={e => setDeleteConfirmText(e.target.value)} placeholder="Название группы" className={field} />
-              <div className="flex gap-2">
-                <button type="button" onClick={() => { setDeleteConfirmOpen(false); setDeleteConfirmText(''); }} className="flex-1 rounded-xl border border-line px-3 py-2.5 text-sm">Отмена</button>
-                <button type="button" disabled={deletingGroup || deleteConfirmText.trim() !== g.name} onClick={async () => {
-                  setDeletingGroup(true); setGroupError('');
-                  try { await api('/groups/current', { method: 'DELETE' }); onDeleteGroup(); }
-                  catch (e: any) { setGroupError(e.message); }
-                  finally { setDeletingGroup(false); }
-                }} className="flex-1 rounded-xl bg-red-600 px-3 py-2.5 text-sm font-medium text-white disabled:opacity-40">{deletingGroup ? 'Удаляю…' : 'Удалить группу'}</button>
-              </div>
-              {groupError && <p className="text-sm text-red-500">{groupError}</p>}
-            </div>}
-      </div>
-    </details>}
+          {schedule?.schedule_group && <button onClick={() => setShowGroupPicker(false)} className="mt-2 text-sm text-muted">Отмена</button>}</div></details>}    {admin && <details className="rounded-2xl border border-line bg-card"><summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 text-sm text-muted"><span>Дополнительные действия</span><span>⌄</span></summary><div className="border-t border-line p-4">
+      <p className="text-sm font-medium">Удаление группы</p><p className="mt-1 text-xs leading-relaxed text-muted">Будут удалены группа, участники, задания, расписание и уведомления. Отменить это действие нельзя.</p>
+      {!deleteConfirmOpen ? <button type="button" onClick={() => { setDeleteConfirmText(''); setDeleteConfirmOpen(true); }} className="mt-3 text-sm text-muted underline underline-offset-4">Перейти к удалению группы</button>
+      : <div className="mt-3 space-y-3 rounded-xl bg-bg p-3"><p className="text-sm">Чтобы продолжить, введи точное название группы: <strong>{g.name}</strong></p>
+        <input value={deleteConfirmText} onChange={e => setDeleteConfirmText(e.target.value)} placeholder="Название группы" className={field} />
+        <div className="flex gap-2"><button type="button" onClick={() => { setDeleteConfirmOpen(false); setDeleteConfirmText(''); }} className="flex-1 rounded-xl border border-line px-3 py-2.5 text-sm">Отмена</button>
+          <button type="button" disabled={deletingGroup || deleteConfirmText.trim() !== g.name} onClick={async () => { setDeletingGroup(true); setGroupError(''); try { await api('/groups/current', { method: 'DELETE' }); onDeleteGroup(); } catch (e: any) { setGroupError(e.message); } finally { setDeletingGroup(false); } }} className="flex-1 rounded-xl bg-red-600 px-3 py-2.5 text-sm font-medium text-white disabled:opacity-40">{deletingGroup ? 'Удаляю…' : 'Удалить группу'}</button></div>
+        {groupError && <p className="text-sm text-red-500">{groupError}</p>}</div>}
+    </div></details>}
   </div>;
 }
 
