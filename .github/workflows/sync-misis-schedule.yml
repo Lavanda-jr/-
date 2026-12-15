@@ -35,6 +35,9 @@ jobs:
         run: node scripts/sync-misis-schedule.mjs
       - name: Download and parse official exam schedules
         run: node scripts/sync-misis-exams.mjs
+      - name: Validate all nine official exam catalogs
+        run: |
+          node --input-type=module -e "import { getExamCatalogAudit } from './server/exams.js'; const c = await getExamCatalogAudit(); if (c.institutes.length !== 9 || c.institutes.some(i => i.status !== 'ready' || i.groups < 1 || i.groups_with_exams < 1)) { console.error(JSON.stringify(c, null, 2)); process.exit(1); } console.log(c.institutes.map(i => i.name + ': ' + i.groups_with_exams + '/' + i.groups + ' groups, ' + i.exams + ' exams').join('\\n'));"
       - name: Commit bundled timetable and exam snapshots
         run: |
           git config user.name "github-actions[bot]"

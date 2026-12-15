@@ -17,7 +17,7 @@ const INSTITUTES = [
 const norm = value => String(value ?? '').replace(/&nbsp;|&#160;/g, ' ').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/[\u00ad\u200b]/g, '').replace(/\s+/g, ' ').trim();
 // Match the complete group code, including numeric/letter suffixes. The trailing
 // boundary prevents ММТ-25-1 from matching ММТ-25-10А or ММТ-25-11.
-const groupPattern = /(?<![А-ЯЁA-Z0-9])[А-ЯЁA-Z]{1,8}\d{0,2}(?:\s*[-–—]\s*[А-ЯЁA-Z0-9]{1,8}){2,4}(?![А-ЯЁA-Z0-9])/gu;
+const groupPattern = /(?<![А-ЯЁA-Z0-9])[А-ЯЁA-Z]{2,8}\s*[-–—]\s*\d{2}[А-ЯЁA-Z]?\s*[-–—]\s*[А-ЯЁA-Z0-9]{1,8}(?:\s*[-–—]\s*[А-ЯЁA-Z0-9]{1,8}){0,2}(?![А-ЯЁA-Z0-9])/gu;
 export const canonicalGroup = value => String(value ?? '')
   .normalize('NFKC')
   .toUpperCase()
@@ -26,7 +26,7 @@ export const canonicalGroup = value => String(value ?? '')
   .replace(/-\s*/g, '-')
   .replace(/\s+/g, '')
   .trim();
-export const groupCodesIn = value => [...String(value ?? '').matchAll(new RegExp(groupPattern.source, 'gu'))]
+export const groupCodesIn = value => [...String(value ?? '').matchAll(groupPattern)]
   .map(match => canonicalGroup(match[0]));
 const isGroup = value => groupCodesIn(value).length > 0;
 const isExactGroupCell = (value, target) => groupCodesIn(value).includes(target);
