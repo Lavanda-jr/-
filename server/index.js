@@ -799,7 +799,7 @@ async function botResolveGroup(userId, requestedId, chatId) {
   if (requestedId) {
     const group = rows.find(item => String(item.id) === String(requestedId));
     if (!group) {
-      await telegramReply(chatId, 'Не нашла такую группу среди твоих. Посмотреть доступные можно командой /groups.');
+      await telegramReply(chatId, 'Не нашла такую группу среди твоих. Проверь выбранные группы в приложении и номер группы в команде.');
       return null;
     }
     return group;
@@ -810,7 +810,12 @@ async function botResolveGroup(userId, requestedId, chatId) {
   }
   return rows[0];
 }
+function botScheduleStatus(date) {
+  if (date.getUTCFullYear() < 2027) return 'available';
+  return date.getUTCFullYear() === 2027 && date.getUTCMonth() === 0 ? 'exam_period' : 'unknown';
+}
 async function botLessonsForDate(groupId, date) {
+  if (botScheduleStatus(date) !== 'available') return [];
   const weekType = botAcademicWeekType(date);
   const { rows } = await pool.query(
     'SELECT weekday, time_label, subject, teacher, room, week_type, lesson_type, subgroup FROM schedule_lessons WHERE group_id=$1 ORDER BY time_label, subject',
@@ -891,8 +896,16 @@ async function botHandleCommand(message) {
     if (command === 'today' || command === 'tomorrow') {
       const offset = command === 'today' ? 0 : 1;
       const target = botDateAtOffset(offset);
-      const lessons = await botLessonsForDate(group.id, target.date);
+      const status = botScheduleStatus(target.date);
       const label = offset ? 'Завтра' : 'Сегодня';
+      if (status !== 'available') {
+        const note = status === 'exam_period'
+          ? 'Январь — экзаменационный период. Даты экзаменов пока не внесены в дневник.'
+          : 'Расписание второго семестра пока не опубликовано. Обычные пары не показываю, чтобы не вводить тебя в заблуждение.';
+        await telegramReply(chatId, '<b>' + label + ', ' + botDateLabel(target.date) + '</b>\nГруппа: ' + botHtml(group.name) + '\n\n' + note, 'HTML');
+        return;
+      }
+      const lessons = await botLessonsForDate(group.id, target.date);
       await telegramReply(chatId,
         '<b>' + label + ', ' + botDateLabel(target.date) + '</b>\n' +
         'Группа: ' + botHtml(group.name) + '  ·  ' +

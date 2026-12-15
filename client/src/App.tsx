@@ -493,9 +493,12 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
     const names = [['вс','воскресенье'],['пн','понедельник'],['вт','вторник'],['ср','среда'],['чт','четверг'],['пт','пятница'],['сб','суббота']];
     return names.findIndex(parts => parts.some(part => v === part || v.startsWith(part)));
   };
-  // Weekly timetable templates are valid during the academic season only.
-  // Do not project them into the summer break (July–August).
-  const scheduleAppliesToDate = (date: Date) => date.getMonth() >= 8 || date.getMonth() <= 5;
+  // Расписание первого семестра не переносим на январь и далее:
+  // январь — экзаменационный период, расписание второго семестра пока неизвестно.
+  const scheduleAppliesToDate = (date: Date) => date.getFullYear() < 2027 && (date.getMonth() >= 8 || date.getMonth() <= 5);
+  const scheduleUnavailableMessage = (date: Date) => date.getFullYear() === 2027 && date.getMonth() === 0
+    ? 'Январь — экзаменационный период. Даты экзаменов пока не внесены в дневник.'
+    : 'Расписание второго семестра пока не опубликовано. Здесь появятся только подтверждённые занятия.';
   const lessonsForDate = (date: Date) => !scheduleAppliesToDate(date) || holidayForDate(date) ? [] : (schedule?.lessons ?? []).filter(lesson =>
     weekdayIndex(lesson.weekday) === date.getDay() &&
     (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === weekTypeForDate(date)) &&
@@ -523,13 +526,11 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         <h1 className="text-3xl font-semibold tracking-tight first-letter:uppercase">{m.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</h1>
         <div className="flex text-2xl text-accent"><button onClick={() => shift(-1)} className="px-3">‹</button><button onClick={() => shift(1)} className="px-3">›</button></div>
       </div>
+      {m.getFullYear() === 2027 && m.getMonth() === 0 && <div className="mb-3 rounded-xl border border-line bg-card px-3 py-2.5"><div className="text-sm font-semibold">Экзаменационный период</div><div className="mt-0.5 text-xs text-muted">Обычное расписание пар не отображается. Даты экзаменов можно добавить отдельно.</div></div>}
       <div className="grid grid-cols-7 text-center text-xs text-muted">{['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => <div key={d} className="py-2">{d}</div>)}</div>
       <div className="grid grid-cols-7 gap-y-1">{cells.map((d, i) => d === null ? <div key={i} /> : (
-        <button key={i} onClick={() => setSel(key(d))} className={`calendar-day mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${key(d) === sel ? 'is-selected bg-accent text-white' : holidayForDate(new Date(key(d) + 'T12:00:00')) ? 'is-holiday font-medium' : lessonsForDate(new Date(key(d) + 'T12:00:00')).length ? 'has-lessons bg-blue-500/5 font-medium text-blue-700/85 dark:text-blue-300/85' : key(d) === todayKey ? 'is-today font-semibold text-accent' : ''}`}>
-          {d}<span className="mt-0.5 flex h-1 gap-0.5">
-            {items.some(h => h.due_date === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white' : 'bg-accent'}`} />}
-            {events.some(event => iso(new Date(event.scheduled_at)) === key(d)) && <i className={`h-1 w-1 rounded-full ${key(d) === sel ? 'bg-white/60' : 'bg-pink-500'}`} />}
-          </span>
+        <button key={i} onClick={() => setSel(key(d))} className={`calendar-day mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${items.some(h => h.due_date === key(d)) ? 'has-homework' : ''} ${key(d) === sel ? 'is-selected bg-accent text-white' : holidayForDate(new Date(key(d) + 'T12:00:00')) ? 'font-medium text-muted' : key(d) === todayKey ? 'is-today font-semibold text-accent' : ''}`}>
+          {d}
         </button>))}</div>
       <div className="mt-6">
         <div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">{selectedDate.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</h2><button onClick={() => onCreateHomework(sel)} className={primaryActionClass}>＋ Задание</button></div>
@@ -545,7 +546,8 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
             </div>
           </div>
         </div>}
-        {!scheduleAppliesToDate(selectedDate) && schedule?.schedule_group && <div className="mb-3 rounded-xl border border-line bg-card px-3 py-2.5 text-sm text-muted">На эту дату регулярное расписание не действует.</div>}
+        {!scheduleAppliesToDate(selectedDate) && selectedDate.getFullYear() >= 2027 && <div className="mb-3 rounded-xl border border-line bg-card px-3 py-2.5 text-sm text-muted">{scheduleUnavailableMessage(selectedDate)}</div>}
+        {!scheduleAppliesToDate(selectedDate) && selectedDate.getFullYear() < 2027 && schedule?.schedule_group && <div className="mb-3 rounded-xl border border-line bg-card px-3 py-2.5 text-sm text-muted">На эту дату регулярное расписание не действует.</div>}
         {dayLessons.length > 0 && <section className="mb-4">
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
           <div className="space-y-2">{dayLessons.map((lesson, i) => <button type="button" key={lesson.id ?? i} onClick={() => onLessonHomework(sel, lesson.subject)} className="lesson-card block w-full rounded-xl border border-line bg-card px-3 py-3 text-left active:bg-line/60">
