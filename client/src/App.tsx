@@ -986,11 +986,12 @@ export default function App() {
       const content = tg?.contentSafeAreaInset ?? {};
       const safeTop = Math.max(0, Number(safe.top) || 0);
       const contentTop = Math.max(0, Number(content.top) || 0);
-      const safeBottom = Math.max(0, Number(safe.bottom) || 0);
+      const reportedSafeBottom = Math.max(0, Number(safe.bottom) || 0);
       const contentBottom = Math.max(0, Number(content.bottom) || 0);
-      // Use only real Telegram-reported insets; no guessed pixel fallback.
+      // Android WebViews on older Telegram builds may report zero for the system navigation inset.
+      const androidFallback = String(tg?.platform ?? '').startsWith('android') ? 24 : 0;
       const topClearance = contentTop || (fullscreen ? safeTop : 0);
-      const bottomClearance = Math.max(safeBottom, contentBottom);
+      const bottomClearance = Math.max(reportedSafeBottom, contentBottom, androidFallback);
       root.style.setProperty('--app-tg-content-top', topClearance + 'px');
       root.style.setProperty('--app-tg-safe-bottom', bottomClearance + 'px');
       root.dataset.telegramFullscreen = fullscreen ? 'true' : 'false';
