@@ -617,7 +617,7 @@ type CalendarEvent = { id: string; title: string; body: string; scheduled_at: st
 type ExamEntry = { date: string; time: string; subject: string; teacher?: string; room?: string; subgroup?: '1' | '2' | 'both' };
 type ExamSchedule = { status: 'ready' | 'no_exams' | 'institute_missing' | 'group_missing' | 'group_not_linked'; exams: ExamEntry[]; source_updated_at?: string | null; source?: string };
 
-function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEvent, isAdmin, rev }: { subjects: Subject[]; onOpen: (h: HW) => void; onCreateHomework: (date: string) => void; onLessonHomework: (date: string, subject: string) => void; onCreateEvent: (date: string) => void; isAdmin: boolean; rev: number }) {
+function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEvent, onEditEvent, isAdmin, rev }: { subjects: Subject[]; onOpen: (h: HW) => void; onCreateHomework: (date: string) => void; onLessonHomework: (date: string, subject: string) => void; onCreateEvent: (date: string) => void; onEditEvent: (event: CalendarEvent) => void; isAdmin: boolean; rev: number }) {
   const [m, setM] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [sel, setSel] = useState(iso(new Date())), [items, setItems] = useState<HW[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -745,8 +745,11 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         {homeworkError && <p role="alert" className="mb-2 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-500">Не удалось загрузить задания: {homeworkError}</p>}
         {eventError && <p className="mb-2 text-sm text-red-500">{eventError}</p>}
         {dayEvents.map(event => <div key={event.id} className="event-card mb-3 rounded-2xl border border-line bg-card p-4">
-          <div className="text-xs font-medium text-pink-600 dark:text-pink-400">СОБЫТИЕ · {new Date(event.scheduled_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
-          <div className="mt-1 font-medium">{event.title}</div>{event.body && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{event.body}</p>}
+          <button type="button" onClick={() => isAdmin && onEditEvent(event)} disabled={!isAdmin} className="block w-full text-left disabled:cursor-default">
+            <div className="text-xs font-medium text-pink-600 dark:text-pink-400">СОБЫТИЕ · {new Date(event.scheduled_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}{new Date(event.scheduled_at) < new Date() ? ' · прошло' : ''}</div>
+            <div className="mt-1 font-medium">{event.title}</div>{event.body && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{event.body}</p>}
+            {isAdmin && <div className="mt-2 text-xs text-accent">Открыть и изменить →</div>}
+          </button>
           <div className="mt-3 flex items-center justify-end gap-4 text-xs">
             <button onClick={() => hideEvent(event.id)} className="text-muted">Скрыть у себя</button>
             {isAdmin && <button onClick={() => deleteEvent(event.id)} className="text-red-500">Удалить у всех</button>}
@@ -782,14 +785,15 @@ function Onboard({ onDone, onCancel }: { onDone: (g: Group) => void; onCancel?: 
 
 
 
-function EventForm({ onDone, onCancel, initialDate }: { onDone: () => void; onCancel: () => void; initialDate?: string | null }) {
+function EventForm({ onDone, onCancel, initialDate, initial }: { onDone: () => void; onCancel: () => void; initialDate?: string | null; initial?: CalendarEvent | null }) {
   const makeDefault = () => {
     const d = initialDate ? new Date(initialDate + 'T12:00:00') : new Date(Date.now() + 3600000);
     if (!initialDate || initialDate === addDays(0)) d.setTime(Math.max(d.getTime(), Date.now() + 3600000));
     d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0);
     return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
   };
-  const [title, setTitle] = useState(''), [body, setBody] = useState(''), [when, setWhen] = useState(makeDefault);
+  const toLocal = (value: string) => { const d = new Date(value); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
+  const [title, setTitle] = useState(initial?.title ?? ''), [body, setBody] = useState(initial?.body ?? ''), [when, setWhen] = useState(() => initial?.scheduled_at ? toLocal(initial.scheduled_at) : makeDefault());
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false);
   const submit = async () => {
     if (busy) return;
@@ -797,19 +801,23 @@ function EventForm({ onDone, onCancel, initialDate }: { onDone: () => void; onCa
     if (!when || !Number.isFinite(new Date(when).getTime())) return setErr('Укажи дату и время события');
     setBusy(true); setErr('');
     try {
-      await api('/events', { method: 'POST', body: JSON.stringify({ title: title.trim(), body: body.trim(), scheduled_at: new Date(when).toISOString() }) });
+      await api(initial ? '/events/' + initial.id : '/events', { method: initial ? 'PUT' : 'POST', body: JSON.stringify({ title: title.trim(), body: body.trim(), scheduled_at: new Date(when).toISOString() }) });
       haptic('success'); onDone();
     } catch (e: any) { setErr(e.message); haptic('error'); } finally { setBusy(false); }
   };
   return <div className="fade space-y-3">
-    <div className="flex items-center gap-3"><button onClick={onCancel} className="text-accent">‹ Назад</button><h1 className="text-3xl font-semibold tracking-tight">Новое событие</h1></div>
-    <p className="text-sm text-muted">Событие появится у всех участников и в календаре на выбранные дату и время.</p>
+    <div className="flex items-center gap-3"><button onClick={onCancel} className="text-accent">‹ Назад</button><h1 className="text-3xl font-semibold tracking-tight">{initial ? 'Изменить событие' : 'Новое событие'}</h1></div>
+    <p className="text-sm text-muted">{initial ? 'Изменения обновятся у всех участников группы, включая тех, кто уже прочитал событие.' : 'Событие появится у всех участников и в календаре на выбранные дату и время.'}</p>
     <input value={title} onChange={e => setTitle(e.target.value)} maxLength={120} placeholder="Название события" className={field} />
     <textarea value={body} onChange={e => setBody(e.target.value)} maxLength={2000} rows={5} placeholder="Описание и подробности" className={field + ' resize-none'} />
     <label className="block text-sm text-muted">Дата и время события</label>
     <input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} className={field} />
     {err && <p className="text-sm text-red-500">{err}</p>}
-    <button disabled={busy} onClick={submit} className="w-full rounded-xl bg-accent py-3 font-medium text-white disabled:opacity-50">{busy ? 'Публикую…' : 'Опубликовать для группы'}</button>
+    <button disabled={busy} onClick={submit} className="w-full rounded-xl bg-accent py-3 font-medium text-white disabled:opacity-50">{busy ? (initial ? 'Сохраняю…' : 'Публикую…') : (initial ? 'Сохранить изменения' : 'Опубликовать для группы')}</button>
+    {initial && <button type="button" disabled={busy} onClick={() => {
+      const remove = async (ok: boolean) => { if (!ok) return; setBusy(true); try { await api('/events/' + initial.id, { method: 'DELETE' }); haptic('success'); onDone(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } };
+      if (tg?.showConfirm) tg.showConfirm('Удалить событие у всех участников группы?', remove); else remove(window.confirm('Удалить событие у всех участников группы?'));
+    }} className="w-full py-2 text-sm text-red-500 disabled:opacity-50">Удалить событие у всех</button>}
   </div>;
 }
 
@@ -846,7 +854,7 @@ function ReminderForm({ onDone, onCancel, initial, isAdmin }: { onDone: () => vo
 }
 
 type NotificationItem = { id: string; homework_id: number | null; type: 'homework_created' | 'homework_updated' | 'homework_deleted' | 'custom_reminder' | 'group_event'; created_by?: string | null; broadcast_id?: string | null; title: string; body: string; created_at: string; scheduled_at?: string | null; read_at: string | null };
-function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, onEditReminder, userId, isAdmin }: { rev: number; onUnreadChange: (n: number) => void; onOpen: (h: HW) => void; onCreate: () => void; onCreateEvent: () => void; onEditReminder: (item: NotificationItem) => void; userId: string; isAdmin: boolean }) {
+function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, onEditReminder, onEditEvent, userId, isAdmin }: { rev: number; onUnreadChange: (n: number) => void; onOpen: (h: HW) => void; onCreate: () => void; onCreateEvent: () => void; onEditReminder: (item: NotificationItem) => void; onEditEvent: (item: NotificationItem) => void; userId: string; isAdmin: boolean }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [filter, setFilter] = useState<'events' | 'reminders'>('events');
   const [loading, setLoading] = useState(true);
@@ -913,13 +921,14 @@ function Notifications({ rev, onUnreadChange, onOpen, onCreate, onCreateEvent, o
       : <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
         {visibleItems.map(item => item.type === 'group_event'
           ? <div key={item.id} className={`px-4 py-4 ${item.read_at ? 'opacity-65' : 'bg-accent/5'}`}>
-              <button onClick={() => markRead(item.id)} className="block w-full text-left">
+              <button onClick={() => isAdmin ? onEditEvent(item) : markRead(item.id)} className="block w-full text-left">
                 <div className="flex items-start gap-3">
                   <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${item.read_at ? 'bg-transparent' : 'bg-accent'}`} />
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium">{item.title}</span>
                     {item.body && <span className="mt-1 block text-sm text-muted">{item.body}</span>}
                     <span className="mt-2 block text-xs text-muted">{new Date(item.scheduled_at || item.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{item.scheduled_at && new Date(item.scheduled_at) < new Date() ? ' · прошло' : ''}</span>
+                    {isAdmin && <span className="mt-1 block text-xs text-accent">Открыть и изменить →</span>}
                   </span>
                 </div>
               </button>
@@ -958,6 +967,7 @@ export default function App() {
   const [subjects, setSubjects] = useState<Subject[]>([]), [tab, setTab] = useState<Tab>('assignments');
   const [open, setOpen] = useState<HW | null>(null), [edit, setEdit] = useState(false), [rev, setRev] = useState(0), [unread, setUnread] = useState(0);
   const [reminderEdit, setReminderEdit] = useState<NotificationItem | null>(null);
+  const [eventEditing, setEventEditing] = useState<CalendarEvent | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [homeworkSubject, setHomeworkSubject] = useState<string | null>(null);
   const [eventCreate, setEventCreate] = useState(false), [eventDate, setEventDate] = useState<string | null>(null), [homeworkDate, setHomeworkDate] = useState<string | null>(null);
@@ -975,9 +985,13 @@ export default function App() {
       const content = tg?.contentSafeAreaInset ?? {};
       const safeTop = Math.max(0, Number(safe.top) || 0);
       const contentTop = Math.max(0, Number(content.top) || 0);
-      // Keep the bottom layout untouched: Telegram's top overlay is the area that needs clearance.
+      const safeBottom = Math.max(0, Number(safe.bottom) || 0);
+      const contentBottom = Math.max(0, Number(content.bottom) || 0);
+      // Use only real Telegram-reported insets; no guessed pixel fallback.
       const topClearance = contentTop || (fullscreen ? safeTop : 0);
+      const bottomClearance = Math.max(safeBottom, contentBottom);
       root.style.setProperty('--app-tg-content-top', topClearance + 'px');
+      root.style.setProperty('--app-tg-safe-bottom', bottomClearance + 'px');
       root.dataset.telegramFullscreen = fullscreen ? 'true' : 'false';
     };
     const theme = () => (root.dataset.theme = tg?.colorScheme === 'dark' ? 'dark' : 'light');
@@ -1001,6 +1015,7 @@ export default function App() {
       tg?.offEvent?.('contentSafeAreaChanged', syncTelegramLayout);
       tg?.offEvent?.('viewportChanged', syncTelegramLayout);
       root.style.removeProperty('--app-tg-content-top');
+      root.style.removeProperty('--app-tg-safe-bottom');
       delete root.dataset.telegramFullscreen;
     };
   }, []);
@@ -1023,33 +1038,33 @@ export default function App() {
   const openHomework = useCallback((h: HW) => { const active = document.activeElement; if (active instanceof HTMLElement) active.blur(); setKeyboardOpen(false); setOpen(h); }, []);
   const updateUnread = useCallback((n: number) => setUnread(n), []);
   useEffect(() => { if (g) api<{ items: NotificationItem[]; unread: number }>('/notifications').then(r => setUnread(r.unread)).catch(() => {}); }, [g, rev]);
-  const back = useCallback(() => { if (adding) setAdding(false); else if (homeworkDate) setHomeworkDate(null); else if (eventCreate) { setEventCreate(false); setEventDate(null); } else if (reminderEdit) setReminderEdit(null); else if (edit) setEdit(false); else setOpen(null); }, [adding, homeworkDate, eventCreate, reminderEdit, edit]);
+  const back = useCallback(() => { if (adding) setAdding(false); else if (homeworkDate) setHomeworkDate(null); else if (eventEditing) setEventEditing(null); else if (eventCreate) { setEventCreate(false); setEventDate(null); } else if (reminderEdit) setReminderEdit(null); else if (edit) setEdit(false); else setOpen(null); }, [adding, homeworkDate, eventEditing, eventCreate, reminderEdit, edit]);
   useEffect(() => {
     const bb = tg?.BackButton; if (!bb) return;
-    open || edit || reminderEdit || eventCreate || homeworkDate || (adding && g) ? bb.show() : bb.hide(); bb.onClick(back); return () => bb.offClick(back);
-  }, [open, edit, reminderEdit, eventCreate, homeworkDate, adding, g, back]);
+    open || edit || reminderEdit || eventCreate || eventEditing || homeworkDate || (adding && g) ? bb.show() : bb.hide(); bb.onClick(back); return () => bb.offClick(back);
+  }, [open, edit, reminderEdit, eventCreate, eventEditing, homeworkDate, adding, g, back]);
 
   if (fatal) return <p className="p-8 pt-24 text-center text-muted">{fatal}</p>;
   if (!me) return <p className="p-8 pt-24 text-center text-muted">Загрузка…</p>;
   if (!g || adding) return <div className="mx-auto max-w-xl px-4"><Onboard onCancel={g ? () => setAdding(false) : undefined}
     onDone={x => { setMe({ ...me, groups: [...me.groups.filter(y => y.id !== x.id), x] }); pick(x); }} /></div>;
   const done = () => { setRev(r => r + 1); setOpen(null); setEdit(false); setHomeworkDate(null); setTab('assignments'); };
-  const reminderDone = () => { setRev(r => r + 1); setReminderEdit(null); setEventCreate(false); setEventDate(null); setTab('notifications'); };
-  const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setEventCreate(false); setEventDate(null); setHomeworkDate(null); setTab(t); };
+  const reminderDone = () => { setRev(r => r + 1); setReminderEdit(null); setEventCreate(false); setEventEditing(null); setEventDate(null); setTab('notifications'); };
+  const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setEventCreate(false); setEventEditing(null); setEventDate(null); setHomeworkDate(null); setTab(t); };
 
-  return <div className="app-page mx-auto min-h-[100dvh] max-w-xl px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-[calc(max(1.5rem,env(safe-area-inset-top))+var(--app-tg-content-top,0px))]">
+  return <div className="app-page mx-auto min-h-[100dvh] max-w-xl px-4 pb-[calc(8rem+max(env(safe-area-inset-bottom),var(--app-tg-safe-bottom,0px)))] pt-[calc(max(1.5rem,env(safe-area-inset-top))+var(--app-tg-content-top,0px))]">
     {keyboardOpen && <button type="button" onPointerDown={e => e.preventDefault()} onClick={() => { const active = document.activeElement; if (active instanceof HTMLElement) active.blur(); setKeyboardOpen(false); }} className="fixed right-4 top-[calc(max(0.75rem,env(safe-area-inset-top))+var(--app-tg-content-top,0px))] z-50 rounded-full border border-line bg-card px-4 py-2 text-sm font-medium shadow-lg">Готово</button>}
-    {eventCreate ? <EventForm key={eventDate ?? 'event'} initialDate={eventDate} onDone={reminderDone} onCancel={() => { setEventCreate(false); setEventDate(null); }} /> : homeworkDate ? <Form key={homeworkDate + (homeworkSubject ?? '')} subjects={subjects} defaultDate={homeworkDate} presetSubject={homeworkSubject ?? undefined} onDone={done} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} isAdmin={g.role === 'admin'} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
+    {eventEditing ? <EventForm key={eventEditing.id} initial={eventEditing} onDone={reminderDone} onCancel={() => setEventEditing(null)} /> : eventCreate ? <EventForm key={eventDate ?? 'event'} initialDate={eventDate} onDone={reminderDone} onCancel={() => { setEventCreate(false); setEventDate(null); }} /> : homeworkDate ? <Form key={homeworkDate + (homeworkSubject ?? '')} subjects={subjects} defaultDate={homeworkDate} presetSubject={homeworkSubject ?? undefined} onDone={done} /> : reminderEdit ? <ReminderForm key={reminderEdit.id} initial={reminderEdit} isAdmin={g.role === 'admin'} onDone={reminderDone} onCancel={() => setReminderEdit(null)} />
       : open && edit ? <Form subjects={subjects} initial={open} onDone={done} />
       : open ? <Detail h={open} me={me.user} role={g.role} onEdit={() => setEdit(true)} onDeleted={done} />
       : tab === 'assignments' ? <All subjects={subjects} groupId={g.id} onOpen={openHomework} onCreate={() => { setHomeworkSubject(null); setHomeworkDate(addDays(1)); }} rev={rev} />
-      : tab === 'cal' ? <Cal subjects={subjects} onOpen={openHomework} onCreateHomework={d => { setHomeworkSubject(null); setHomeworkDate(d); }} onLessonHomework={(d, subj) => { setHomeworkSubject(subj); setHomeworkDate(d); }} onCreateEvent={date => { setEventDate(date); setEventCreate(true); }} isAdmin={g.role === 'admin'} rev={rev} />
-      : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} userId={String(me.user.id)} isAdmin={g.role === 'admin'} onCreateEvent={() => { setEventDate(addDays(0)); setEventCreate(true); }} onCreate={() => { setReminderEdit(null); setTab('notifications'); setReminderEdit({ id: 'new', homework_id: null, type: 'custom_reminder', title: '', body: '', created_at: new Date().toISOString(), scheduled_at: null, read_at: null }); }} onEditReminder={setReminderEdit} />
+      : tab === 'cal' ? <Cal subjects={subjects} onOpen={openHomework} onCreateHomework={d => { setHomeworkSubject(null); setHomeworkDate(d); }} onLessonHomework={(d, subj) => { setHomeworkSubject(subj); setHomeworkDate(d); }} onCreateEvent={date => { setEventDate(date); setEventCreate(true); }} onEditEvent={event => setEventEditing(event)} isAdmin={g.role === 'admin'} rev={rev} />
+      : tab === 'notifications' ? <Notifications rev={rev} onUnreadChange={updateUnread} onOpen={setOpen} userId={String(me.user.id)} isAdmin={g.role === 'admin'} onEditEvent={event => setEventEditing(event)} onCreateEvent={() => { setEventDate(addDays(0)); setEventCreate(true); }} onCreate={() => { setReminderEdit(null); setTab('notifications'); setReminderEdit({ id: 'new', homework_id: null, type: 'custom_reminder', title: '', body: '', created_at: new Date().toISOString(), scheduled_at: null, read_at: null }); }} onEditReminder={setReminderEdit} />
       
       : <Profile me={me.user} groups={me.groups} g={g} bot={me.bot} subjects={subjects} onDeleteSubject={id => setSubjects(prev => prev.filter(s => s.id !== id))} onDeleteGroup={() => { const remaining = me.groups.filter(x => x.id !== g.id); setMe({ ...me, groups: remaining }); setUnread(0); if (remaining.length) pick(remaining[0]); else { gid = 0; try { localStorage.removeItem('gid'); } catch {} setG(null); setSubjects([]); setOpen(null); setAdding(false); setTab('assignments'); } }} onPick={pick} onAdd={() => setAdding(true)}
           onProfileChange={u => setMe(prev => prev ? { ...prev, user: u } : prev)}
           onGroupChange={next => { setG(next); setMe(prev => prev ? { ...prev, groups: prev.groups.map(x => x.id === next.id ? next : x) } : prev); }} />}
-    {!keyboardOpen && <nav className="app-bottom-nav fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl">
+    {!keyboardOpen && <nav className="app-bottom-nav fixed inset-x-0 bottom-0 border-t border-line bg-bg/85 backdrop-blur-xl" style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), var(--app-tg-safe-bottom, 0px))' }}>
       <div className="mx-auto grid max-w-xl grid-cols-4 items-center py-1.5">
         {NAV.map(([t, l, ic]) => <button key={t} onClick={() => go(t)} aria-label={l} className={`flex flex-col items-center gap-0.5 py-1.5 ${tab === t && !open ? 'text-accent' : 'text-muted'}`}>
           <span className="relative"><Ico>{ic}</Ico>{t === "notifications" && unread > 0 && <span className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[9px] text-white">{unread > 9 ? "9+" : unread}</span>}</span><span className="hidden text-[10px] min-[380px]:block">{l}</span></button>)}
