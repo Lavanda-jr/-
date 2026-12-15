@@ -31,6 +31,8 @@ jobs:
           node-version: 20
       - name: Install XLSX parser
         run: npm --prefix server install
+      - name: Inspect IBO weekly timetable layout
+        run: node scripts/inspect-ibo-schedule.mjs
       - name: Download official class timetable files
         run: node scripts/sync-misis-schedule.mjs
       - name: Download and parse official exam schedules
