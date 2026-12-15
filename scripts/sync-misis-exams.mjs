@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseExamScheduleWorkbook } from '../server/exams.js';
+import { expandExamGroupsToScheduleGroups, parseExamScheduleWorkbook } from '../server/exams.js';
 import { canonicalGroup } from '../server/schedule.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -65,11 +65,12 @@ for (const institute of INSTITUTES) {
     const file = institute.slug + '.' + ext;
     const parsed = parseExamScheduleWorkbook(bytes, sourceUrl);
     if (!parsed.groups.length) throw new Error('Parser did not recognize any group headers');
-    const groupsWithExams = parsed.groups.filter(group => group.exams.length);
     await fs.writeFile(path.join(temp, 'files', file), bytes);
     const scheduleInstitute = scheduleCatalog.institutes.find(item => item.name === institute.name);
     const scheduleGroups = (scheduleInstitute?.groups ?? []).map(group => canonicalGroup(typeof group === 'string' ? group : group.code));
-    const examGroups = parsed.groups.map(group => canonicalGroup(group.code));
+    const normalizedGroups = expandExamGroupsToScheduleGroups(parsed.groups, scheduleGroups);
+    const groupsWithExams = normalizedGroups.filter(group => group.exams.length);
+    const examGroups = normalizedGroups.map(group => canonicalGroup(group.code));
     const examSet = new Set(examGroups);
     const scheduleSet = new Set(scheduleGroups);
     const missingFromExam = scheduleGroups.filter(code => !examSet.has(code));
@@ -79,18 +80,18 @@ for (const institute of INSTITUTES) {
       schedule_groups: scheduleGroups.length,
       exam_groups: examGroups.length,
       groups_with_exams: groupsWithExams.length,
-      groups_without_exams: parsed.groups.filter(group => !group.exams.length).map(group => group.code),
+      groups_without_exams: normalizedGroups.filter(group => !group.exams.length).map(group => group.code),
       schedule_groups_missing_from_exam_file: missingFromExam,
       exam_groups_not_in_schedule_catalog: examOnly,
       exams: groupsWithExams.reduce((count, group) => count + group.exams.length, 0)
     };
     catalog.institutes.push({
       name: institute.name, slug: institute.slug, source: sourceUrl,
-      file: 'files/' + file, bytes: bytes.length, groups: parsed.groups
+      file: 'files/' + file, bytes: bytes.length, groups: normalizedGroups
     });
     catalog.audit.push(audit);
     successful++;
-    console.log(institute.name + ': ' + parsed.groups.length + ' exam groups; ' + groupsWithExams.length + ' with exams; ' + audit.exams + ' exam entries; schedule-only=' + missingFromExam.length + '; exam-only=' + examOnly.length);
+    console.log(institute.name + ': ' + normalizedGroups.length + ' exam groups; ' + groupsWithExams.length + ' with exams; ' + audit.exams + ' exam entries; schedule-only=' + missingFromExam.length + '; exam-only=' + examOnly.length);
   } catch (error) {
     catalog.institutes.push({ name: institute.name, slug: institute.slug, source: sourceUrl, error: error.message, groups: [] });
     console.error(institute.name + ': ' + error.message);

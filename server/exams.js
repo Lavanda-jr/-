@@ -161,6 +161,33 @@ export function parseExamScheduleWorkbook(buffer, source = '') {
   return { source, groups };
 }
 
+export function expandExamGroupsToScheduleGroups(groups, scheduleGroupCodes) {
+  const scheduleCodes = [...new Set(scheduleGroupCodes.map(canonicalGroup).filter(Boolean))];
+  const scheduleSet = new Set(scheduleCodes);
+  const expanded = [];
+  for (const group of groups) {
+    const code = canonicalGroup(group.code);
+    if (!scheduleSet.has(code)) {
+      const children = scheduleCodes
+        .filter(candidate => candidate.startsWith(code + '-') && /^[12]$/.test(candidate.slice(code.length + 1)))
+        .sort((a, b) => a.localeCompare(b, 'ru'));
+      if (children.length === 2 && children.includes(code + '-1') && children.includes(code + '-2')) {
+        for (const child of children) {
+          expanded.push({
+            ...group,
+            code: child,
+            source_group_code: code,
+            exams: (group.exams ?? []).map(exam => ({ ...exam, subgroup: 'both' }))
+          });
+        }
+        continue;
+      }
+    }
+    expanded.push(group);
+  }
+  return expanded;
+}
+
 async function readExamCatalog() {
   try {
     const raw = await fs.readFile(CATALOG_FILE, 'utf8');
