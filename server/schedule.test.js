@@ -70,3 +70,40 @@ test('a removed group is remapped only when its exact code is unique', () => {
   catalog.institutes.push({ name: 'Другой институт', groups: ['ММТ-25-1'] });
   assert.equal(findUniqueInstituteForGroup(catalog, 'ММТ-25-1'), null);
 });
+
+
+test('recognizes spaced Russian and vertically written English weekdays in IBO sheets', () => {
+  const russian = workbookFrom([
+    [''],
+    ['ГРУППЫ', '', 'БЛГ-23-10'],
+    ['ДАТА', 'Часы', 'Предмет, фамилия преподавателя', 'ауд.'],
+    ['П О Н Е Д Е Л Ь Н И К', '9.00-9.45', 'История России', 'Г474'],
+    ['', '9.50-10.35'],
+    ['К', '10.50-11.35'],
+    ['И', '11.40-12.25'],
+    ['Н', '12.40-13.25'],
+    ['Р', '13.30-14.15'],
+    ['О', '14.30-15.15'],
+    ['Т', '15.20-16.05'],
+    ['В', '16.20-17.05', 'Математика', 'Г475']
+  ]);
+  const russianLessons = extractGroupSubjects(russian, 'БЛГ-23-10').lessons;
+  assert.equal(russianLessons.find(item => item.subject === 'История России')?.day, 'Понедельник');
+  assert.equal(russianLessons.find(item => item.subject === 'Математика')?.day, 'Вторник');
+
+  const english = workbookFrom([
+    ['', '', 'МЛГ-26-1А CIPR'],
+    ['DATE', 'Hours', 'Subject, teacher full name', 'room'],
+    ['', '9.00-9.45'],
+    ['', '9.50-10.35'],
+    ['', '10.50-11.35'],
+    ['Y', '11.40-12.25'],
+    ['A', '12.40-13.25'],
+    ['D', '13.30-14.15'],
+    ['N', '14.30-15.15'],
+    ['O', '15.20-16.05'],
+    ['M', '16.20-17.05', 'Project Management / Управление проектами', 'Б1023']
+  ]);
+  const englishLessons = extractGroupSubjects(english, 'МЛГ-26-1А').lessons;
+  assert.equal(englishLessons.find(item => item.subject.includes('Project Management'))?.day, 'Понедельник');
+});

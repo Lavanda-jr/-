@@ -31,10 +31,11 @@ jobs:
           node-version: 20
       - name: Install XLSX parser
         run: npm --prefix server install
-      - name: Inspect IBO weekly timetable layout
-        run: node scripts/inspect-ibo-schedule.mjs
       - name: Download official class timetable files
         run: node scripts/sync-misis-schedule.mjs
+      - name: Validate weekly timetable days
+        run: |
+          node --input-type=module -e "import fs from 'node:fs'; const c = JSON.parse(fs.readFileSync('server/data/schedule/catalog.json', 'utf8')); const broken = c.institutes.flatMap(i => i.groups.filter(g => g.lessons?.length && !g.lessons.some(l => l.day)).map(g => i.name + ': ' + g.code)); if (c.institutes.length !== 9 || broken.length) { console.error('Groups with unrecognized weekdays:', broken); process.exit(1); } console.log('All ' + c.institutes.length + ' institutes have weekly timetable days for every parsed group.');"
       - name: Download and parse official exam schedules
         run: node scripts/sync-misis-exams.mjs
       - name: Validate all nine official exam catalogs

@@ -51,6 +51,59 @@ export function extractGroups(book) {
 }
 
 const DAY = /^(пн\.?|понедельник|вт\.?|вторник|ср\.?|среда|чт\.?|четверг|пт\.?|пятница|сб\.?|суббота|вс\.?|воскресенье)$/i;
+
+const DAY_CANONICAL = new Map([
+  ['пн', 'Понедельник'], ['понедельник', 'Понедельник'], ['monday', 'Понедельник'], ['mon', 'Понедельник'],
+  ['вт', 'Вторник'], ['вторник', 'Вторник'], ['tuesday', 'Вторник'], ['tue', 'Вторник'], ['tues', 'Вторник'],
+  ['ср', 'Среда'], ['среда', 'Среда'], ['wednesday', 'Среда'], ['wed', 'Среда'],
+  ['чт', 'Четверг'], ['четверг', 'Четверг'], ['thursday', 'Четверг'], ['thu', 'Четверг'], ['thur', 'Четверг'],
+  ['пт', 'Пятница'], ['пятница', 'Пятница'], ['friday', 'Пятница'], ['fri', 'Пятница'],
+  ['сб', 'Суббота'], ['суббота', 'Суббота'], ['saturday', 'Суббота'], ['sat', 'Суббота'],
+  ['вс', 'Воскресенье'], ['воскресенье', 'Воскресенье'], ['sunday', 'Воскресенье'], ['sun', 'Воскресенье']
+]);
+const normalizedDayText = value => norm(value).replace(/[\s.]/g, '').toLowerCase();
+const canonicalDay = value => DAY_CANONICAL.get(normalizedDayText(value)) ?? '';
+const oneEditAway = (a, b) => {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, edits = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++edits > 1) return false;
+    if (a.length > b.length) i++;
+    else if (b.length > a.length) j++;
+    else { i++; j++; }
+  }
+  if (i < a.length || j < b.length) edits++;
+  return edits <= 1;
+};
+const createDayReader = () => {
+  let verticalBuffer = '';
+  return row => {
+    for (const cell of row ?? []) {
+      const day = canonicalDay(cell);
+      if (day) { verticalBuffer = ''; return day; }
+    }
+    const first = norm((row ?? [])[0]).replace(/\s+/g, '').toLowerCase();
+    if (!first) return '';
+    if (/^[а-яёa-z]$/i.test(first)) {
+      verticalBuffer += first;
+      const reversed = verticalBuffer.split('').reverse().join('');
+      const exact = canonicalDay(reversed);
+      if (exact) { verticalBuffer = ''; return exact; }
+      if (verticalBuffer.length >= 5) {
+        const matches = [...DAY_CANONICAL.entries()]
+          .filter(([name]) => name.length >= 5 && oneEditAway(reversed, name));
+        const unique = new Map(matches.map(([, day]) => [day, day]));
+        if (unique.size === 1) { verticalBuffer = ''; return [...unique.values()][0]; }
+      }
+      if (verticalBuffer.length > 12) verticalBuffer = verticalBuffer.slice(-12);
+      return '';
+    }
+    verticalBuffer = '';
+    return '';
+  };
+};
+
 const TIME = /(?:с\s*)?\d{1,2}[:.]\d{2}(?::\d{2})?\s*(?:[-–—]|до)\s*\d{1,2}[:.]\d{2}(?::\d{2})?/i;
 const TIME_ONLY = /^(?:с\s*)?\d{1,2}[:.]\d{2}(?::\d{2})?\s*(?:[-–—]|до)\s*\d{1,2}[:.]\d{2}(?::\d{2})?$/i;
 const extractTime = value => {
@@ -93,10 +146,11 @@ export function extractGroupSubjects(book, group) {
       const lessonTypeCol = header.findIndex(x => /^(тип занятия|вид занятия)$/i.test(x));
       const roomCol = header.findIndex(x => /^(аудитория|ауд\.?|кабинет|корпус)$/i.test(x));
       let carriedDay = '', carriedWeek = null;
+      const readDay = createDayReader();
       for (let ri = headerRow + 1; ri < rows.length; ri++) {
         const row = rows[ri] ?? [];
-        const dayCell = dayCol >= 0 ? norm(row[dayCol]) : norm(row.find(x => DAY.test(norm(x))) ?? '');
-        if (DAY.test(dayCell)) carriedDay = dayCell;
+        const dayCell = readDay(row);
+        if (dayCell) carriedDay = dayCell;
         if (detectWeek(row.join(' '))) carriedWeek = detectWeek(row.join(' '));
         const weekCell = weekCol >= 0 ? row[weekCol] : '';
         const subjectRaw = norm(row[subjectCol]);
@@ -144,10 +198,11 @@ export function extractGroupSubjects(book, group) {
     if (sheetIsGroup && !groupColumns.length) {
       // Group-specific sheets often have no group header; inspect rows but avoid obvious metadata cells.
       let carriedDay = '', carriedWeek = null;
+      const readDay = createDayReader();
       for (let ri = 0; ri < rows.length; ri++) {
         const row = rows[ri] ?? [];
-        const dayCell = norm(row.find(x => DAY.test(norm(x))) ?? '');
-        if (DAY.test(dayCell)) carriedDay = dayCell;
+        const dayCell = readDay(row);
+        if (dayCell) carriedDay = dayCell;
         if (detectWeek(row.join(' '))) carriedWeek = detectWeek(row.join(' '));
         const day = carriedDay;
         const time = extractTime(row.find(x => TIME.test(norm(x))) ?? '');
@@ -165,6 +220,7 @@ export function extractGroupSubjects(book, group) {
       continue;
     }
     let carriedDay = '', carriedWeek = null;
+    const readDay = createDayReader();
     const columnWeeks = new Map(groupColumns.map(ci => [ci, detectWeek(rows.slice(0, groupRow + 1).map(row => row[ci]).join(' '))]));
     // Time column: the header "Время" if present, otherwise the column with most time ranges.
     // Only this column is trusted for lesson time. Taking any time from the same row
@@ -184,8 +240,8 @@ export function extractGroupSubjects(book, group) {
     let upperOfSlot = new Map(); // column -> { lesson, text } for the upper row of the current slot
     for (let ri = groupRow + 1; ri < rows.length; ri++) {
       const row = rows[ri] ?? [];
-      const dayCell = norm(row.find(x => DAY.test(norm(x))) ?? '');
-      if (DAY.test(dayCell)) carriedDay = dayCell;
+      const dayCell = readDay(row);
+      if (dayCell) carriedDay = dayCell;
       if (detectWeek(row.join(' '))) carriedWeek = detectWeek(row.join(' '));
       const ownTime = rowTimeOf(row);
       if (ownTime) { slotTime = ownTime; slotRow = ri; upperOfSlot = new Map(); }
