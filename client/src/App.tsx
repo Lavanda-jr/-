@@ -97,43 +97,57 @@ const primaryActionClass = 'shrink-0 rounded-xl bg-accent px-4 py-2.5 text-sm fo
 function All({ subjects, groupId, onOpen, onCreate, rev }: { subjects: Subject[]; groupId: number; onOpen: (h: HW) => void; onCreate: () => void; rev: number }) {
   const [q, setQ] = useState(''), [sub, setSub] = useState(0), [from, setFrom] = useState('');
   const [progress, setProgress] = useState<'all' | 'not_started' | 'in_progress' | 'done'>('all');
-  const [hideDone, setHideDone] = useState(false), [items, setItems] = useState<HW[]>([]), [loadError, setLoadError] = useState('');
+  const [hideDone, setHideDone] = useState(false), [items, setItems] = useState<HW[]>([]), [loadError, setLoadError] = useState(''), [loading, setLoading] = useState(true);
   useEffect(() => { setSub(0); setProgress('all'); setHideDone(false); }, [groupId]);
   useEffect(() => {
     let active = true;
-    setItems([]); setLoadError('');
+    setLoading(true); setLoadError('');
     const p = new URLSearchParams(); if (q) p.set('q', q); if (sub) p.set('subject', String(sub)); if (from) p.set('from', from);
     if (progress !== 'all') p.set('progress', progress);
     if (hideDone) p.set('hide_done', '1');
-    const t = setTimeout(() => api<HW[]>('/homework?' + p).then(result => { if (active) setItems(result); }).catch((error: Error) => { if (active) setLoadError(error.message || 'Не удалось загрузить задания'); }), 250);
+    const t = setTimeout(() => api<HW[]>('/homework?' + p)
+      .then(result => { if (active) setItems(result); })
+      .catch((error: Error) => { if (active) setLoadError(error.message || 'Не удалось загрузить задания'); })
+      .finally(() => { if (active) setLoading(false); }), 250);
     return () => { active = false; clearTimeout(t); };
   }, [q, sub, from, progress, hideDone, rev, groupId]);
   return <div>
     <div className="mb-4 flex items-center justify-between gap-3"><h1 className="text-3xl font-semibold tracking-tight">Все задания</h1><button onClick={onCreate} className={primaryActionClass}>＋ Задание</button></div>
     <input value={q} onChange={e => setQ(e.target.value)} placeholder="Поиск по заданиям и предметам" className="mb-3 w-full rounded-xl border border-line bg-card px-4 py-2.5 outline-none focus:border-accent" />
-    <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-3 py-2">
-      <label htmlFor="assignments-subject-filter" className="text-sm text-muted">Предмет</label>
-      <select id="assignments-subject-filter" value={sub} onChange={e => setSub(Number(e.target.value))} className="max-w-[70%] rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg">
-        <option value={0}>Все предметы</option>
-        {subjects.map(s => <option key={s.id} value={s.id}>{subjectLabel(s.name)}</option>)}
-      </select>
-    </div>
-    <div className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-line bg-card px-3 py-2">
-      <label htmlFor="assignments-progress-filter" className="text-sm text-muted">Статус</label>
-      <select id="assignments-progress-filter" value={progress} onChange={e => setProgress(e.target.value as typeof progress)} className="max-w-[70%] rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg">
-        <option value="all">Все задания</option><option value="not_started">Не начинал</option><option value="in_progress">В процессе</option><option value="done">Выполнено</option>
-      </select>
-    </div>
-    <label className="mb-4 flex items-center gap-2 px-1 text-sm text-muted">
-      <input type="checkbox" checked={hideDone} onChange={e => setHideDone(e.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
-      Скрывать выполненные
-    </label>
-    <div className="mb-6 flex min-h-10 items-center gap-3 text-sm text-muted">
-      <label className="flex items-center gap-2">Срок от <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="rounded-lg border border-line bg-card px-2 py-1 text-fg" /></label>
-      {from && <button type="button" onClick={() => setFrom('')} className="text-accent">Сбросить</button>}
-    </div>
+    <details className="mb-5 rounded-xl border border-line bg-card px-3 py-2.5">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium">
+        <span>Фильтры{(sub || progress !== 'all' || hideDone || from) ? ` · ${Number(Boolean(sub)) + Number(progress !== 'all') + Number(hideDone) + Number(Boolean(from))}` : ''}</span>
+        <span className="text-muted">⌄</span>
+      </summary>
+      <div className="mt-3 space-y-3 border-t border-line pt-3">
+        <div className="flex items-center justify-between gap-3">
+          <label htmlFor="assignments-subject-filter" className="text-sm text-muted">Предмет</label>
+          <select id="assignments-subject-filter" value={sub} onChange={e => setSub(Number(e.target.value))} className="max-w-[70%] rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg">
+            <option value={0}>Все предметы</option>
+            {subjects.map(s => <option key={s.id} value={s.id}>{subjectLabel(s.name)}</option>)}
+          </select>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <label htmlFor="assignments-progress-filter" className="text-sm text-muted">Статус</label>
+          <select id="assignments-progress-filter" value={progress} onChange={e => setProgress(e.target.value as typeof progress)} className="max-w-[70%] rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg">
+            <option value="all">Все задания</option><option value="not_started">Не начинал</option><option value="in_progress">В процессе</option><option value="done">Выполнено</option>
+          </select>
+        </div>
+        <label className="flex items-center gap-2 text-sm text-muted">
+          <input type="checkbox" checked={hideDone} onChange={e => setHideDone(e.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
+          Скрывать выполненные
+        </label>
+        <div className="flex flex-wrap items-center gap-3 text-sm text-muted">
+          <label className="flex items-center gap-2">Срок от <input type="date" value={from} onChange={e => setFrom(e.target.value)} className="rounded-lg border border-line bg-bg px-2 py-1 text-fg" /></label>
+          {(sub || progress !== 'all' || hideDone || from) && <button type="button" onClick={() => { setSub(0); setProgress('all'); setHideDone(false); setFrom(''); }} className="text-accent">Сбросить фильтры</button>}
+        </div>
+      </div>
+    </details>
     {loadError && <p role="alert" className="mb-3 rounded-xl border border-red-500/20 bg-red-500/5 px-3 py-2 text-sm text-red-500">Не удалось загрузить задания: {loadError}</p>}
-    <List items={items} subjects={subjects} onOpen={onOpen} />
+    {loading ? <div className="space-y-3 py-2" aria-label="Загрузка заданий"><div className="h-4 w-24 animate-pulse rounded bg-line" /><div className="h-24 rounded-2xl bg-card" /><div className="h-24 rounded-2xl bg-card" /></div>
+      : loadError ? null
+      : items.length ? <List items={items} subjects={subjects} onOpen={onOpen} />
+      : <p className="py-16 text-center text-muted">{q || sub || progress !== 'all' || hideDone || from ? 'По заданным условиям ничего не найдено' : 'Заданий пока нет'}</p>}
   </div>;
 }
 
