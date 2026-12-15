@@ -192,7 +192,9 @@ app.get('/api/notifications', wrap(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT id, homework_id, type, title, body, created_at, scheduled_at, read_at, created_by, broadcast_id
      FROM notifications WHERE ((group_id=$2 AND user_id=$1) OR (type='custom_reminder' AND user_id=$1 AND created_by=user_id AND broadcast_id IS NULL))
-       AND (type <> 'group_event' OR hidden_at IS NULL)
+       AND hidden_at IS NULL
+       AND type <> 'homework_deleted'
+       AND (type NOT IN ('homework_created', 'homework_updated') OR homework_id IS NOT NULL)
      ORDER BY CASE WHEN type='custom_reminder' AND scheduled_at > now() THEN 0 ELSE 1 END,
               COALESCE(scheduled_at, created_at) DESC LIMIT 200`,
     [req.user.id, req.gid]
