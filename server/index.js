@@ -290,6 +290,17 @@ app.put('/api/events/:id', adminOnly, wrap(async (req, res) => {
   res.json({ ok: true, updated: rows.length, scheduled_at: scheduled.toISOString() });
 }));
 
+app.patch('/api/notifications/:id/hide', wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное уведомление' });
+  const result = await pool.query(
+    "UPDATE notifications SET hidden_at=now(), read_at=COALESCE(read_at,now()) WHERE id=$1 AND user_id=$2 AND (group_id=$3 OR (type='custom_reminder' AND created_by=$2 AND broadcast_id IS NULL))",
+    [id, req.user.id, req.gid]
+  );
+  if (!result.rowCount) return res.status(404).json({ error: 'Уведомление не найдено' });
+  res.json({ ok: true });
+}));
+// Keep the old event-only route for clients that have not refreshed yet.
 app.patch('/api/events/:id/hide', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное событие' });
@@ -623,9 +634,12 @@ app.delete('/api/homework/:id', wrap(async (req, res) => {
   const ok = await canModify(req);
   if (ok === 'missing') return res.status(404).json({ error: 'Не найдено' });
   if (!ok) return res.status(403).json({ error: 'Нет прав на удаление' });
-  const deleted = (await pool.query(`${SELECT} WHERE h.id=$1 AND h.group_id=$2`, [Number(req.params.id), req.gid])).rows[0];
-  if (!deleted.is_private) await notifyGroup({ groupId: req.gid, actorId: req.user.id, homeworkId: Number(req.params.id), type: 'homework_deleted', title: 'Задание удалено', body: `${deleted.subject_name}: ${deleted.description.slice(0, 180)}` });
-  await pool.query('DELETE FROM homework WHERE id=$1 AND group_id=$2', [Number(req.params.id), req.gid]);
+  const homeworkId = Number(req.params.id);
+  const deleted = (await pool.query(`${SELECT} WHERE h.id=$1 AND h.group_id=$2`, [homeworkId, req.gid])).rows[0];
+  if (!deleted) return res.status(404).json({ error: 'Не найдено' });
+  // Remove related feed entries instead of leaving notifications for homework that no longer exists.
+  await pool.query('DELETE FROM notifications WHERE group_id=$1 AND homework_id=$2', [req.gid, homeworkId]);
+  await pool.query('DELETE FROM homework WHERE id=$1 AND group_id=$2', [homeworkId, req.gid]);
   res.status(204).end();
 }));
 
