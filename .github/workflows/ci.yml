@@ -26,9 +26,12 @@ jobs:
       - name: Install server dependencies
         run: npm --prefix server install
       - name: Check server syntax
-        run: node --check server/index.js && node --check server/schedule.js && node --check scripts/sync-misis-schedule.mjs
-      - name: Test schedule group-code matching
-        run: node --test server/schedule.test.js
-      - name: Validate bundled MISIS catalog
+        run: node --check server/index.js && node --check server/schedule.js && node --check server/exams.js && node --check scripts/sync-misis-schedule.mjs && node --check scripts/sync-misis-exams.mjs
+      - name: Test schedule and exam parsers
+        run: node --test server/schedule.test.js server/exams.test.js
+      - name: Validate bundled MISIS class timetable catalog
         run: |
           node --input-type=module -e "import { getScheduleCatalog } from './server/schedule.js'; const c = await getScheduleCatalog(); if (c.institutes.length !== 9 || c.institutes.some(i => i.status !== 'ready' || !i.groups.length)) process.exit(1); console.log(c.institutes.map(i => i.name + ': ' + i.groups.length).join('\\n'));"
+      - name: Validate bundled MISIS exam catalog
+        run: |
+          node --input-type=module -e "import { getExamCatalogAudit } from './server/exams.js'; const c = await getExamCatalogAudit(); if (c.institutes.length !== 9 || c.institutes.some(i => i.status !== 'ready' || !Number.isInteger(i.groups))) process.exit(1); console.log(c.institutes.map(i => i.name + ': ' + i.groups_with_exams + '/' + i.groups + ' groups, ' + i.exams + ' exams').join('\\n'));"

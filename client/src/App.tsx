@@ -450,12 +450,15 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
 }
 
 type CalendarEvent = { id: string; title: string; body: string; scheduled_at: string; created_at: string; read_at: string | null };
+type ExamEntry = { date: string; time: string; subject: string; teacher?: string; room?: string; subgroup?: '1' | '2' | 'both' };
+type ExamSchedule = { status: 'ready' | 'no_exams' | 'institute_missing' | 'group_missing' | 'group_not_linked'; exams: ExamEntry[]; source_updated_at?: string | null; source?: string };
 
 function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEvent, isAdmin, rev }: { subjects: Subject[]; onOpen: (h: HW) => void; onCreateHomework: (date: string) => void; onLessonHomework: (date: string, subject: string) => void; onCreateEvent: (date: string) => void; isAdmin: boolean; rev: number }) {
   const [m, setM] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [sel, setSel] = useState(iso(new Date())), [items, setItems] = useState<HW[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [schedule, setSchedule] = useState<ScheduleState | null>(null);
+  const [examSchedule, setExamSchedule] = useState<ExamSchedule | null>(null);
   const [eventError, setEventError] = useState(''), [homeworkError, setHomeworkError] = useState('');
   const [subgroupFilter, setSubgroupFilter] = useState<'all' | '1' | '2'>('all');
   useEffect(() => {
@@ -466,6 +469,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
     api<CalendarEvent[]>(`/events?from=${from}&to=${to}`).then(setEvents).catch(() => {});
   }, [m, rev]);
   useEffect(() => { api<ScheduleState>('/schedule/current').then(setSchedule).catch(() => {}); }, [rev]);
+  useEffect(() => { api<ExamSchedule>('/exams/current').then(setExamSchedule).catch(() => setExamSchedule(null)); }, [rev]);
   const off = (m.getDay() + 6) % 7, daysInMonth = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
   const cells: (number | null)[] = [...Array(off).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
   const key = (d: number) => iso(new Date(m.getFullYear(), m.getMonth(), d));
@@ -496,9 +500,17 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
   // Расписание первого семестра не переносим на январь и далее:
   // январь — экзаменационный период, расписание второго семестра пока неизвестно.
   const scheduleAppliesToDate = (date: Date) => date.getFullYear() < 2027 && (date.getMonth() >= 8 || date.getMonth() <= 5);
-  const scheduleUnavailableMessage = (date: Date) => date.getFullYear() === 2027 && date.getMonth() === 0
-    ? 'Январь — экзаменационный период. Даты экзаменов пока не внесены в дневник.'
-    : 'Расписание второго семестра пока не опубликовано. Здесь появятся только подтверждённые занятия.';
+  const scheduleUnavailableMessage = (date: Date) => {
+    if (date.getFullYear() === 2027 && date.getMonth() === 0) {
+      if (examSchedule?.status === 'ready') return 'Экзаменационный период. Ниже показаны экзамены из официального расписания группы.';
+      if (examSchedule?.status === 'no_exams') return 'Официальный файл найден, но экзамены для этой группы в нём не указаны.';
+      if (examSchedule?.status === 'group_missing') return 'Эта группа не найдена в опубликованном расписании экзаменов. Даты не подставляются автоматически.';
+      if (examSchedule?.status === 'institute_missing') return 'Не найден файл экзаменационного расписания для выбранного института.';
+      if (examSchedule?.status === 'group_not_linked') return 'Сначала выберите институт и группу в настройках расписания.';
+      return 'Загружаю официальное расписание экзаменов…';
+    }
+    return 'Расписание второго семестра пока не опубликовано. Здесь появятся только подтверждённые занятия.';
+  };
   const lessonsForDate = (date: Date) => !scheduleAppliesToDate(date) || holidayForDate(date) ? [] : (schedule?.lessons ?? []).filter(lesson =>
     weekdayIndex(lesson.weekday) === date.getDay() &&
     (!lesson.week_type || lesson.week_type === 'both' || lesson.week_type === weekTypeForDate(date)) &&
@@ -507,6 +519,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
   const dayLessons = lessonsForDate(selectedDate);
   const dayItems = items.filter(h => h.due_date === sel);
   const dayEvents = events.filter(event => iso(new Date(event.scheduled_at)) === sel);
+  const dayExams = (examSchedule?.exams ?? []).filter(exam => exam.date === sel);
   const hideEvent = async (id: string) => {
     try { await api('/events/' + id + '/hide', { method: 'PATCH' }); setEvents(prev => prev.filter(x => x.id !== id)); setEventError(''); }
     catch (e: any) { setEventError(e.message); }
@@ -526,7 +539,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         <h1 className="text-3xl font-semibold tracking-tight first-letter:uppercase">{m.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' }).replace(' г.', '')}</h1>
         <div className="flex text-2xl text-accent"><button onClick={() => shift(-1)} className="px-3">‹</button><button onClick={() => shift(1)} className="px-3">›</button></div>
       </div>
-      {m.getFullYear() === 2027 && m.getMonth() === 0 && <div className="mb-3 rounded-xl border border-line bg-card px-3 py-2.5"><div className="text-sm font-semibold">Экзаменационный период</div><div className="mt-0.5 text-xs text-muted">Обычное расписание пар не отображается. Даты экзаменов можно добавить отдельно.</div></div>}
+      {m.getFullYear() === 2027 && m.getMonth() === 0 && <div className="mb-3 rounded-xl border border-line bg-card px-3 py-2.5"><div className="text-sm font-semibold">Экзаменационный период</div><div className="mt-0.5 text-xs text-muted">{scheduleUnavailableMessage(new Date(2027, 0, 1))}</div>{examSchedule?.source_updated_at && <div className="mt-1 text-[11px] text-muted">Источник обновлён: {examSchedule.source_updated_at}</div>}</div>}
       <div className="grid grid-cols-7 text-center text-xs text-muted">{['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => <div key={d} className="py-2">{d}</div>)}</div>
       <div className="grid grid-cols-7 gap-y-1">{cells.map((d, i) => d === null ? <div key={i} /> : (
         <button key={i} onClick={() => setSel(key(d))} className={`calendar-day mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-[15px] ${items.some(h => h.due_date === key(d)) ? 'has-homework' : ''} ${key(d) === sel ? 'is-selected bg-accent text-white' : holidayForDate(new Date(key(d) + 'T12:00:00')) ? 'font-medium text-muted' : key(d) === todayKey ? 'is-today font-semibold text-accent' : ''}`}>
@@ -548,6 +561,16 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
         </div>}
         {!scheduleAppliesToDate(selectedDate) && selectedDate.getFullYear() >= 2027 && <div className="mb-3 rounded-xl border border-line bg-card px-3 py-2.5 text-sm text-muted">{scheduleUnavailableMessage(selectedDate)}</div>}
         {!scheduleAppliesToDate(selectedDate) && selectedDate.getFullYear() < 2027 && schedule?.schedule_group && <div className="mb-3 rounded-xl border border-line bg-card px-3 py-2.5 text-sm text-muted">На эту дату регулярное расписание не действует.</div>}
+        {dayExams.length > 0 && <section className="mb-4">
+          <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Экзамены · {schedule?.schedule_group ?? 'группа'}</div>
+          <div className="space-y-2">{dayExams.map((exam, i) => <div key={exam.date + exam.time + exam.subject + i} className="rounded-xl border border-line bg-card px-3 py-3">
+            <div className="text-xs font-medium text-accent">{exam.time || 'Время не указано'}</div>
+            <div className="mt-1 font-medium">{exam.subject}</div>
+            {exam.teacher && <div className="mt-1 text-xs text-muted">{exam.teacher}</div>}
+            {exam.room && <div className="mt-1 text-xs text-muted">Аудитория: {exam.room}</div>}
+            {exam.subgroup && exam.subgroup !== 'both' && <div className="mt-1 text-xs text-muted">Подгруппа {exam.subgroup}</div>}
+          </div>)}</div>
+        </section>}
         {dayLessons.length > 0 && <section className="mb-4">
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Пары по расписанию · {schedule?.schedule_group ?? 'группа не выбрана'}</div>
           <div className="space-y-2">{dayLessons.map((lesson, i) => <button type="button" key={lesson.id ?? i} onClick={() => onLessonHomework(sel, lesson.subject)} className="lesson-card block w-full rounded-xl border border-line bg-card px-3 py-3 text-left active:bg-line/60">
@@ -566,7 +589,7 @@ function Cal({ subjects, onOpen, onCreateHomework, onLessonHomework, onCreateEve
           </div>
         </div>)}
         {dayItems.length > 0 && <List items={dayItems} subjects={subjects} onOpen={onOpen} />}
-        {dayLessons.length === 0 && dayEvents.length === 0 && dayItems.length === 0 && <p className="py-10 text-center text-sm text-muted">На эту дату пока нет пар, событий и заданий.</p>}
+        {dayLessons.length === 0 && dayExams.length === 0 && dayEvents.length === 0 && dayItems.length === 0 && <p className="py-10 text-center text-sm text-muted">На эту дату пока нет пар, экзаменов, событий и заданий.</p>}
         {isAdmin && <button onClick={() => onCreateEvent(sel)} className="mt-4 w-full rounded-xl border border-line bg-card py-3 text-sm font-medium">＋ Общее событие на эту дату</button>}
       </div>
   </div>;

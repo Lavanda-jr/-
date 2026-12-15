@@ -9,6 +9,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { findUniqueInstituteForGroup, getScheduleCatalog, importGroupSchedule, refreshScheduleCatalog } from './schedule.js';
+import { getExamScheduleForGroup } from './exams.js';
 pg.types.setTypeParser(1082, v => v); // DATE как строка YYYY-MM-DD
 
 const { BOT_TOKEN, DATABASE_URL, PORT = 3000 } = process.env;
@@ -610,6 +611,17 @@ app.get('/api/schedule/current', wrap(async (req, res) => {
     [req.gid]
   );
   res.json({ ...group, lessons });
+}));
+app.get('/api/exams/current', wrap(async (req, res) => {
+  const { rows: [group] } = await pool.query(
+    'SELECT schedule_institute, schedule_group FROM groups WHERE id=$1',
+    [req.gid]
+  );
+  if (!group?.schedule_institute || !group?.schedule_group) {
+    return res.json({ status: 'group_not_linked', exams: [], source_updated_at: null });
+  }
+  const result = await getExamScheduleForGroup(group.schedule_institute, group.schedule_group);
+  res.json(result);
 }));
 app.post('/api/schedule/import', adminOnly, wrap(async (req, res) => {
   const data = z.object({

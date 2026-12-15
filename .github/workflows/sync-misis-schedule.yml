@@ -6,6 +6,7 @@ on:
       - feature/diary-upgrade
     paths-ignore:
       - 'server/data/schedule/**'
+      - 'server/data/exams/**'
   workflow_dispatch:
 
 permissions:
@@ -30,18 +31,18 @@ jobs:
           node-version: 20
       - name: Install XLSX parser
         run: npm --prefix server install
-      - name: Inspect official exam schedule workbooks
-        run: node scripts/inspect-misis-exams.mjs
-      - name: Download official files and build local catalog
+      - name: Download official class timetable files
         run: node scripts/sync-misis-schedule.mjs
-      - name: Commit bundled schedule snapshot
+      - name: Download and parse official exam schedules
+        run: node scripts/sync-misis-exams.mjs
+      - name: Commit bundled timetable and exam snapshots
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add server/data/schedule
+          git add server/data/schedule server/data/exams
           if git diff --cached --quiet; then
-            echo "Schedule snapshot has not changed"
+            echo "Schedule and exam snapshots have not changed"
           else
-            git commit -m "chore: update bundled MISIS schedule [skip ci]"
+            git commit -m "chore: update bundled MISIS schedules [skip ci]"
             git push origin HEAD:feature/diary-upgrade
           fi
