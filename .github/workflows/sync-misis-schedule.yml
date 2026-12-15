@@ -30,6 +30,8 @@ jobs:
           node-version: 20
       - name: Install XLSX parser
         run: npm --prefix server install
+      - name: Inspect official exam schedule workbooks
+        run: node scripts/inspect-misis-exams.mjs
       - name: Download official files and build local catalog
         run: node scripts/sync-misis-schedule.mjs
       - name: Commit bundled schedule snapshot
