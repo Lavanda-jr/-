@@ -117,3 +117,22 @@ button, input, textarea, select, summary { -webkit-tap-highlight-color: transpar
 .app-page .calendar-day.has-homework.is-selected {
   box-shadow: inset 0 0 0 2px #3478e5, 0 3px 9px color-mix(in srgb, var(--accent) 25%, transparent);
 }
+
+/* Telegram WebApp overlays / fullscreen safe area */
+:root {
+  --app-tg-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --app-tg-content-bottom: 0px;
+}
+.app-bottom-nav {
+  bottom: var(--app-tg-content-bottom, 0px);
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--app-tg-safe-bottom, 0px));
+  padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+  z-index: 40;
+}
+.app-page {
+  padding-bottom: calc(8rem + var(--app-tg-content-bottom, 0px) + max(env(safe-area-inset-bottom, 0px), var(--app-tg-safe-bottom, 0px)));
+}
+[data-telegram-fullscreen="true"] .app-bottom-nav {
+  box-shadow: 0 -10px 28px rgb(24 39 64 / 9%);
+}
