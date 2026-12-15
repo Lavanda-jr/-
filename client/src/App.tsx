@@ -297,6 +297,28 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
       }
     } catch (e: any) { setAttachmentsError(e.message || 'Не удалось открыть файл'); }
   };
+  const savePreview = async () => {
+    if (!preview) return;
+    try {
+      const response = await fetch(preview.url);
+      const blob = await response.blob();
+      const file = new File([blob], preview.name, { type: preview.mime });
+      const nav = navigator as any;
+      if (nav.share && nav.canShare?.({ files: [file] })) {
+        await nav.share({ files: [file], title: preview.name });
+      } else {
+        const a = document.createElement('a');
+        a.href = preview.url;
+        a.download = preview.name;
+        a.target = '_blank';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    } catch (e: any) {
+      if (e?.name !== 'AbortError') setAttachmentsError('Не удалось сохранить файл. Попробуй открыть его отдельно и сохранить через меню браузера.');
+    }
+  };
   const removeAttachment = async (file: Attachment) => {
     const remove = async (ok: boolean) => {
       if (!ok) return;
@@ -344,7 +366,6 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
             {canManageAttachments && <button type="button" disabled={attachmentsBusy} aria-label="Удалить файл" onClick={() => removeAttachment(file)} className="rounded-lg p-2 text-muted disabled:opacity-40"><Ico><path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3"/></Ico></button>}
           </div>)}
         </div>}
-      <p className="mt-2 text-[11px] text-muted">Общий лимит файлов группы — 250 МБ.</p>
     </section>
 
     <div className="mt-7 rounded-2xl border border-line bg-card p-4">
@@ -362,9 +383,13 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
       <button onClick={onEdit} className="flex-1 rounded-xl border border-line bg-card py-3">Изменить</button>
       <button onClick={del} className="flex-1 rounded-xl border border-line bg-card py-3 text-red-500">Удалить</button></div>}
     {preview && <div className="fixed inset-0 z-[100] flex flex-col bg-black/90 p-3" role="dialog" aria-modal="true" aria-label={preview.name}>
-      <div className="flex items-center justify-between gap-3 pb-3 text-white">
+      <div className="flex items-center justify-between gap-2 pb-3 text-white">
         <span className="min-w-0 truncate text-sm font-medium">{preview.name}</span>
-        <button type="button" onClick={() => setPreview(null)} className="shrink-0 rounded-lg bg-white/15 px-3 py-2 text-sm">Закрыть</button>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" onClick={() => window.open(preview.url, '_blank', 'noopener,noreferrer')} className="rounded-lg bg-white/15 px-3 py-2 text-sm">Открыть</button>
+          <button type="button" onClick={savePreview} className="rounded-lg bg-white/15 px-3 py-2 text-sm">Сохранить</button>
+          <button type="button" onClick={() => setPreview(null)} className="rounded-lg bg-white/15 px-3 py-2 text-sm">Закрыть</button>
+        </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto rounded-xl bg-white">
         {preview.mime === 'application/pdf'
