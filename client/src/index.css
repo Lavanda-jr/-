@@ -139,6 +139,15 @@ button, input, textarea, select, summary { -webkit-tap-highlight-color: transpar
 }
 .calendar-day-markers .homework-marker { background: #3478e5; }
 .calendar-day-markers .exam-marker { background: #9b59b6; }
+.calendar-day-markers .event-marker { background: #db2777; }
+.app-page .calendar-day.has-event:not(.is-selected) {
+  outline: 2px solid #db2777;
+  outline-offset: -2px;
+}
+.app-page .calendar-day.has-event.is-selected {
+  outline: 2px solid #db2777;
+  outline-offset: -2px;
+}
 
 /* Telegram top overlay safe area. Bottom navigation remains unchanged. */
 :root {
