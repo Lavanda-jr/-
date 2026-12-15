@@ -467,6 +467,125 @@ async function canModify(req) {
   return canEditAny(req.role) || owner;
 }
 
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const MAX_GROUP_ATTACHMENT_BYTES = 250 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_TYPES = new Map([
+  ['.pdf', ['application/pdf']],
+  ['.doc', ['application/msword', 'application/octet-stream']],
+  ['.docx', ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/octet-stream']],
+  ['.xls', ['application/vnd.ms-excel', 'application/octet-stream']],
+  ['.xlsx', ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream']],
+  ['.ppt', ['application/vnd.ms-powerpoint', 'application/octet-stream']],
+  ['.pptx', ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/octet-stream']],
+  ['.txt', ['text/plain', 'application/octet-stream']],
+  ['.csv', ['text/csv', 'application/csv', 'application/octet-stream']],
+  ['.jpg', ['image/jpeg', 'application/octet-stream']],
+  ['.jpeg', ['image/jpeg', 'application/octet-stream']],
+  ['.png', ['image/png', 'application/octet-stream']],
+  ['.webp', ['image/webp', 'application/octet-stream']],
+  ['.zip', ['application/zip', 'application/x-zip-compressed', 'application/octet-stream']]
+]);
+const safeAttachmentName = value => {
+  const name = path.basename(String(value || '').replace(/[\\/]/g, '_')).replace(/[\\x00-\\x1f\\x7f]/g, '').trim();
+  return name.slice(0, 180) || 'file';
+};
+const attachmentSelect = `SELECT a.id, a.homework_id, a.name, a.mime_type, a.size_bytes, a.uploaded_by, a.created_at,
+  COALESCE(u.display_name, u.first_name, 'Участник') AS uploader
+  FROM attachments a LEFT JOIN users u ON u.id=a.uploaded_by`;
+
+app.get('/api/homework/:id/attachments', wrap(async (req, res) => {
+  const homeworkId = Number(req.params.id);
+  if (!Number.isSafeInteger(homeworkId) || homeworkId <= 0) return res.status(400).json({ error: 'Некорректное задание' });
+  const { rows: [homework] } = await pool.query(
+    'SELECT id FROM homework WHERE id=$1 AND group_id=$2 AND (is_private=FALSE OR created_by=$3)',
+    [homeworkId, req.gid, req.user.id]
+  );
+  if (!homework) return res.status(404).json({ error: 'Задание не найдено' });
+  const { rows } = await pool.query(`${attachmentSelect}
+    WHERE a.homework_id=$1 AND a.storage_data IS NOT NULL ORDER BY a.created_at, a.id`, [homeworkId]);
+  res.json(rows);
+}));
+
+app.post('/api/homework/:id/attachments', express.raw({ type: 'application/octet-stream', limit: MAX_ATTACHMENT_BYTES }), wrap(async (req, res) => {
+  const homeworkId = Number(req.params.id);
+  if (!Number.isSafeInteger(homeworkId) || homeworkId <= 0) return res.status(400).json({ error: 'Некорректное задание' });
+  const allowed = await canModify(req);
+  if (allowed === 'missing') return res.status(404).json({ error: 'Задание не найдено' });
+  if (!allowed) return res.status(403).json({ error: 'Нет прав на добавление файлов к этому заданию' });
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ error: 'Выберите файл для загрузки' });
+  if (req.body.length > MAX_ATTACHMENT_BYTES) return res.status(413).json({ error: 'Максимальный размер файла — 10 МБ' });
+
+  let originalName;
+  try { originalName = safeAttachmentName(decodeURIComponent(req.headers['x-file-name'] || '')); }
+  catch { return res.status(400).json({ error: 'Некорректное имя файла' }); }
+  const extension = path.extname(originalName).toLowerCase();
+  const mimeType = String(req.headers['x-file-mime'] || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+  const acceptedTypes = ALLOWED_ATTACHMENT_TYPES.get(extension);
+  if (!acceptedTypes || !acceptedTypes.includes(mimeType)) {
+    return res.status(415).json({ error: 'Формат не поддерживается. Можно прикрепить PDF, Office, TXT, CSV, изображения или ZIP.' });
+  }
+
+  const { rows: [homework] } = await pool.query('SELECT group_id FROM homework WHERE id=$1 AND group_id=$2', [homeworkId, req.gid]);
+  if (!homework) return res.status(404).json({ error: 'Задание не найдено' });
+  const { rows: [usage] } = await pool.query(
+    'SELECT COALESCE(sum(a.size_bytes),0)::bigint AS bytes FROM attachments a JOIN homework h ON h.id=a.homework_id WHERE h.group_id=$1 AND a.storage_data IS NOT NULL',
+    [req.gid]
+  );
+  if (Number(usage.bytes) + req.body.length > MAX_GROUP_ATTACHMENT_BYTES) {
+    return res.status(413).json({ error: 'В группе достигнут лимит хранения файлов (250 МБ)' });
+  }
+
+  const { rows: [attachment] } = await pool.query(
+    `INSERT INTO attachments (homework_id, kind, file_id, name, storage_data, mime_type, size_bytes, uploaded_by)
+     VALUES ($1,$2,$3,$4,$5,$2,$6,$7)
+     RETURNING id, homework_id, name, mime_type, size_bytes, uploaded_by, created_at`,
+    [homeworkId, mimeType, crypto.randomUUID(), originalName, req.body, req.body.length, req.user.id]
+  );
+  res.status(201).json(attachment);
+}));
+
+app.get('/api/homework/:homeworkId/attachments/:attachmentId', wrap(async (req, res) => {
+  const homeworkId = Number(req.params.homeworkId), attachmentId = Number(req.params.attachmentId);
+  if (!Number.isSafeInteger(homeworkId) || !Number.isSafeInteger(attachmentId) || homeworkId <= 0 || attachmentId <= 0) {
+    return res.status(400).json({ error: 'Некорректный файл' });
+  }
+  const { rows: [file] } = await pool.query(
+    `SELECT a.name, a.mime_type, a.storage_data
+     FROM attachments a JOIN homework h ON h.id=a.homework_id
+     WHERE a.id=$1 AND a.homework_id=$2 AND h.group_id=$3
+       AND (h.is_private=FALSE OR h.created_by=$4) AND a.storage_data IS NOT NULL`,
+    [attachmentId, homeworkId, req.gid, req.user.id]
+  );
+  if (!file) return res.status(404).json({ error: 'Файл не найден' });
+  res.set({
+    'Content-Type': file.mime_type || 'application/octet-stream',
+    'Content-Length': String(file.storage_data.length),
+    'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name || 'file')}`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, no-store'
+  });
+  res.send(file.storage_data);
+}));
+
+app.delete('/api/homework/:homeworkId/attachments/:attachmentId', wrap(async (req, res) => {
+  const homeworkId = Number(req.params.homeworkId), attachmentId = Number(req.params.attachmentId);
+  if (!Number.isSafeInteger(homeworkId) || !Number.isSafeInteger(attachmentId) || homeworkId <= 0 || attachmentId <= 0) {
+    return res.status(400).json({ error: 'Некорректный файл' });
+  }
+  const { rows: [homework] } = await pool.query(
+    'SELECT id, created_by, is_private FROM homework WHERE id=$1 AND group_id=$2',
+    [homeworkId, req.gid]
+  );
+  if (!homework) return res.status(404).json({ error: 'Задание не найдено' });
+  const owner = String(homework.created_by) === String(req.user.id);
+  if (homework.is_private ? !owner : !(canEditAny(req.role) || owner)) {
+    return res.status(403).json({ error: 'Нет прав на удаление файла' });
+  }
+  const result = await pool.query('DELETE FROM attachments WHERE id=$1 AND homework_id=$2 AND storage_data IS NOT NULL', [attachmentId, homeworkId]);
+  if (!result.rowCount) return res.status(404).json({ error: 'Файл не найден' });
+  res.status(204).end();
+}));
+
 app.put('/api/homework/:id', wrap(async (req, res) => {
   const ok = await canModify(req);
   if (ok === 'missing') return res.status(404).json({ error: 'Не найдено' });
