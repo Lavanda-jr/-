@@ -119,7 +119,14 @@ button, input, textarea, select, summary { -webkit-tap-highlight-color: transpar
 }
 
 /* Telegram top overlay safe area. Bottom navigation remains unchanged. */
-:root { --app-tg-content-top: 0px; }
+:root {
+  --app-tg-content-top: 0px;
+  --app-tg-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
 .app-page {
   padding-top: calc(max(1.5rem, env(safe-area-inset-top, 0px)) + var(--app-tg-content-top, 0px));
+  padding-bottom: calc(8rem + max(env(safe-area-inset-bottom, 0px), var(--app-tg-safe-bottom, 0px)));
+}
+.app-bottom-nav {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--app-tg-safe-bottom, 0px));
 }
