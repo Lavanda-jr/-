@@ -268,6 +268,28 @@ app.post('/api/events', adminOnly, wrap(async (req, res) => {
   res.status(201).json({ created: rows.length, scheduled_at: scheduled.toISOString() });
 }));
 
+app.put('/api/events/:id', adminOnly, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное событие' });
+  const data = z.object({
+    title: z.string().trim().min(1).max(120),
+    body: z.string().trim().max(2000).default(''),
+    scheduled_at: z.string().datetime({ offset: true })
+  }).parse(req.body);
+  const scheduled = new Date(data.scheduled_at);
+  if (!Number.isFinite(scheduled.getTime())) return res.status(400).json({ error: 'Укажи корректную дату и время события' });
+  const { rows } = await pool.query(
+    `UPDATE notifications
+     SET title=$3, body=$4, scheduled_at=$5
+     WHERE group_id=$1 AND type='group_event'
+       AND (id=$2 OR broadcast_id=(SELECT broadcast_id FROM notifications WHERE id=$2 AND group_id=$1 AND type='group_event'))
+     RETURNING id`,
+    [req.gid, id, data.title, data.body, scheduled]
+  );
+  if (!rows.length) return res.status(404).json({ error: 'Событие не найдено' });
+  res.json({ ok: true, updated: rows.length, scheduled_at: scheduled.toISOString() });
+}));
+
 app.patch('/api/events/:id/hide', wrap(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'Некорректное событие' });
