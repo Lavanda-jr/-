@@ -28,6 +28,15 @@ CREATE TABLE IF NOT EXISTS attachments (
   homework_id INT NOT NULL REFERENCES homework(id) ON DELETE CASCADE,
   kind TEXT NOT NULL, file_id TEXT NOT NULL, name TEXT
 );
+
+-- Вложения домашних заданий: содержимое хранится в PostgreSQL, отдельно от временной файловой системы Render.
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS storage_data BYTEA;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS mime_type TEXT;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS size_bytes BIGINT;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS uploaded_by BIGINT REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
+CREATE INDEX IF NOT EXISTS attachments_homework_created ON attachments(homework_id, created_at, id);
+
 -- Задел под будущее: личные отметки, история изменений
 CREATE TABLE IF NOT EXISTS completions (
   user_id BIGINT REFERENCES users(id), homework_id INT REFERENCES homework(id) ON DELETE CASCADE,
