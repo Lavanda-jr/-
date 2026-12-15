@@ -486,7 +486,7 @@ const ALLOWED_ATTACHMENT_TYPES = new Map([
   ['.zip', ['application/zip', 'application/x-zip-compressed', 'application/octet-stream']]
 ]);
 const safeAttachmentName = value => {
-  const name = path.basename(String(value || '').replace(/[\\/]/g, '_')).replace(/[\\x00-\\x1f\\x7f]/g, '').trim();
+  const name = path.basename(String(value || '').replace(/[\\/]/g, '_')).replace(/[\x00-\x1f\x7f]/g, '').trim();
   return name.slice(0, 180) || 'file';
 };
 const attachmentSelect = `SELECT a.id, a.homework_id, a.name, a.mime_type, a.size_bytes, a.uploaded_by, a.created_at,
@@ -527,6 +527,11 @@ app.post('/api/homework/:id/attachments', express.raw({ type: 'application/octet
 
   const { rows: [homework] } = await pool.query('SELECT group_id FROM homework WHERE id=$1 AND group_id=$2', [homeworkId, req.gid]);
   if (!homework) return res.status(404).json({ error: 'Задание не найдено' });
+  const { rows: [fileCount] } = await pool.query(
+    'SELECT count(*)::int AS count FROM attachments WHERE homework_id=$1 AND storage_data IS NOT NULL',
+    [homeworkId]
+  );
+  if (fileCount.count >= 20) return res.status(413).json({ error: 'К одному заданию можно прикрепить не более 20 файлов' });
   const { rows: [usage] } = await pool.query(
     'SELECT COALESCE(sum(a.size_bytes),0)::bigint AS bytes FROM attachments a JOIN homework h ON h.id=a.homework_id WHERE h.group_id=$1 AND a.storage_data IS NOT NULL',
     [req.gid]
