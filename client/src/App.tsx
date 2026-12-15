@@ -242,6 +242,7 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
   };
   const isOwner = String(h.created_by) === String(me.id);
   const can = h.is_private ? isOwner : role !== 'member' || isOwner;
+  const canManageAttachments = role === 'admin' || role === 'editor';
   const del = () => tg?.showConfirm('Удалить задание?', async (ok: boolean) => { if (ok) { await api(`/homework/${h.id}`, { method: 'DELETE' }); onDeleted(); } });
   const upload = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -308,7 +309,7 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
           <h2 className="font-semibold">Прикреплённые файлы</h2>
           <p className="mt-0.5 text-xs text-muted">{attachments.length ? `${attachments.length} файл(ов)` : 'Материалы к этому заданию'}</p>
         </div>
-        {can && <button type="button" disabled={attachmentsBusy} onClick={() => uploadInput.current?.click()} className="shrink-0 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
+        {canManageAttachments && <button type="button" disabled={attachmentsBusy} onClick={() => uploadInput.current?.click()} className="shrink-0 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
           {attachmentsBusy ? 'Загрузка…' : '＋ Добавить'}
         </button>}
         <input ref={uploadInput} type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.zip" className="hidden" onChange={e => upload(e.target.files)} />
@@ -326,7 +327,7 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
               <span className="block truncate text-sm font-medium">{file.name}</span>
               <span className="mt-0.5 block text-xs text-muted">{fileSizeLabel(Number(file.size_bytes))}{file.uploader ? ` · ${file.uploader}` : ''}</span>
             </button>
-            {can && <button type="button" disabled={attachmentsBusy} aria-label="Удалить файл" onClick={() => removeAttachment(file)} className="rounded-lg p-2 text-muted disabled:opacity-40"><Ico><path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3"/></Ico></button>}
+            {canManageAttachments && <button type="button" disabled={attachmentsBusy} aria-label="Удалить файл" onClick={() => removeAttachment(file)} className="rounded-lg p-2 text-muted disabled:opacity-40"><Ico><path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3"/></Ico></button>}
           </div>)}
         </div>}
       <p className="mt-2 text-[11px] text-muted">Общий лимит файлов группы — 250 МБ.</p>
