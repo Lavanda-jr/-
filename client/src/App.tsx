@@ -497,16 +497,12 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
   const setRole = (id: string, role: string) => api(`/members/${id}`, { method: 'PATCH', body: JSON.stringify({ role }) }).then(load).catch(e => tg?.showAlert?.(e.message));
   const kick = (u: Member) => tg?.showConfirm(`Убрать ${u.first_name} из группы?`, (ok: boolean) => { if (ok) api(`/members/${u.user_id}`, { method: 'DELETE' }).then(load); });
   return <div className="fade space-y-4">
-    <section className="rounded-2xl border border-line bg-card p-4">
-      <div className="flex items-center gap-3">
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent/10 text-xl font-semibold text-accent">{(me.display_name || me.first_name || '?').trim().slice(0,1).toUpperCase()}</div>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-xl font-semibold tracking-tight">{me.display_name || [me.first_name, me.last_name].filter(Boolean).join(' ')}</h1>
-          <p className="mt-0.5 truncate text-sm text-muted">{me.username ? '@' + me.username : 'Имя из Telegram'}</p>
-          <p className="mt-1 text-xs text-muted">Текущая группа: <span className="font-medium text-fg">{g.name}</span> · {ROLE[g.role]}</p>
-        </div>
-      </div>
-    </section>
+    <section className="rounded-2xl border border-line bg-card p-4"><div className="flex items-center gap-3">
+      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent/10 text-xl font-semibold text-accent">{(me.display_name || me.first_name || '?').trim().slice(0,1).toUpperCase()}</div>
+      <div className="min-w-0 flex-1"><h1 className="truncate text-xl font-semibold tracking-tight">{me.display_name || [me.first_name, me.last_name].filter(Boolean).join(' ')}</h1>
+        <p className="mt-0.5 truncate text-sm text-muted">{me.username ? '@' + me.username : 'Имя из Telegram'}</p>
+        <p className="mt-1 text-xs text-muted">Текущая группа: <span className="font-medium text-fg">{g.name}</span> · {ROLE[g.role]}</p></div>
+    </div></section>
     <details className="rounded-2xl border border-line bg-card"><summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 font-medium"><span>Личные данные</span><span className="text-muted">⌄</span></summary><div className="border-t border-line p-4"><div className="mt-4 rounded-2xl border border-line bg-card p-4">
       <label className="mb-2 block text-sm text-muted">Как тебя показывать в приложении</label>
       <div className="flex gap-2"><input value={nickname} onChange={e => setNickname(e.target.value)} maxLength={40} placeholder={me.first_name} className={field + ' min-w-0'} /><button onClick={saveNickname} className="shrink-0 rounded-xl bg-accent px-3 text-sm text-white">Сохранить</button></div>
@@ -580,7 +576,32 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
               : !filteredGroups.length ? <p className="p-3 text-sm text-muted">Ничего не найдено</p>
               : filteredGroups.map(code => <button key={code} disabled={scheduleBusy} onClick={() => importSchedule(code)} className={`block w-full border-b border-line px-3 py-2.5 text-left text-sm last:border-0 disabled:opacity-50 ${schedule?.schedule_group === code ? 'bg-accent/10 text-accent font-medium' : ''}`}>{code}{schedule?.schedule_group === code ? ' · выбрана' : ''}</button>)}
             </div></>}
-          {schedule?.schedule_group && <button onClick={() => setShowGroupPicker(false)} className="mt-2 text-sm text-muted">Отмена</button>}</div></details>}    {admin && <details className="rounded-2xl border border-line bg-card"><summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 text-sm text-muted"><span>Дополнительные действия</span><span>⌄</span></summary><div className="border-t border-line p-4">
+          {schedule?.schedule_group && <button onClick={() => setShowGroupPicker(false)} className="mt-2 text-sm text-muted">Отмена</button>}
+        </>}
+        <p className="mt-2 text-xs text-muted">Расписание загружается отдельно. Список предметов для заданий не засоряется названиями из Excel.</p>
+        {catalogRefreshing && <p className="mt-2 text-xs text-muted">Каталог обновляется в фоне. Существующие данные остаются доступны.</p>}{scheduleBusy && <p className="mt-2 text-sm text-muted">Подключаю сохранённое расписание…</p>}
+        {scheduleMessage && <p className="mt-2 text-sm text-emerald-600">{scheduleMessage}</p>}
+        {scheduleError && <p className="mt-2 text-sm text-red-500">{scheduleError}</p>}
+        </div>
+      </details>
+      <details className="mt-5 rounded-2xl border border-line bg-card">
+        <summary className="cursor-pointer list-none px-4 py-4 font-medium">Приглашение в группу <span className="float-right text-muted">⌄</span></summary>
+        <div className="border-t border-line p-4">
+        <div className="text-2xl font-semibold tracking-widest text-accent">{code || '…'}</div>
+        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3 text-sm"><button onClick={share} className="rounded-xl bg-accent px-4 py-2.5 font-medium text-white">Поделиться</button><button onClick={renew} className="text-muted">Новый код</button></div>
+        </div>
+      </details>
+      <details className="mt-5 rounded-2xl border border-line bg-card">
+        <summary className="cursor-pointer list-none px-4 py-4 font-medium">Участники · {members.length} <span className="float-right text-muted">⌄</span></summary>
+        <div className="border-t border-line">
+      <div className={box}>{members.map(u => <div key={u.user_id} className="flex items-center justify-between gap-2 px-4 py-3">
+        <div className="min-w-0"><div className="truncate">{u.first_name}</div>{u.username && <div className="text-xs text-muted">@{u.username}</div>}</div>
+        {String(u.user_id) === String(me.id) ? <span className="text-xs text-muted">вы</span> :
+          <div className="flex shrink-0 items-center gap-3">
+            <select value={u.role} onChange={e => setRole(u.user_id, e.target.value)} className="rounded-lg border border-line bg-bg px-2 py-1 text-sm">
+              {(Object.keys(ROLE) as Role[]).map(r => <option key={r} value={r}>{ROLE[r]}</option>)}</select>
+            <button onClick={() => kick(u)} className="text-sm text-red-500">✕</button></div>}
+      </div>)}</div></div></details></div></details>}    {admin && <details className="rounded-2xl border border-line bg-card"><summary className="flex cursor-pointer list-none items-center justify-between px-4 py-4 text-sm text-muted"><span>Дополнительные действия</span><span>⌄</span></summary><div className="border-t border-line p-4">
       <p className="text-sm font-medium">Удаление группы</p><p className="mt-1 text-xs leading-relaxed text-muted">Будут удалены группа, участники, задания, расписание и уведомления. Отменить это действие нельзя.</p>
       {!deleteConfirmOpen ? <button type="button" onClick={() => { setDeleteConfirmText(''); setDeleteConfirmOpen(true); }} className="mt-3 text-sm text-muted underline underline-offset-4">Перейти к удалению группы</button>
       : <div className="mt-3 space-y-3 rounded-xl bg-bg p-3"><p className="text-sm">Чтобы продолжить, введи точное название группы: <strong>{g.name}</strong></p>
