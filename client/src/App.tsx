@@ -968,6 +968,7 @@ export default function App() {
   const [open, setOpen] = useState<HW | null>(null), [edit, setEdit] = useState(false), [rev, setRev] = useState(0), [unread, setUnread] = useState(0);
   const [reminderEdit, setReminderEdit] = useState<NotificationItem | null>(null);
   const [eventEditing, setEventEditing] = useState<CalendarEvent | null>(null);
+  const [eventReturnTab, setEventReturnTab] = useState<Tab>('cal');
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [homeworkSubject, setHomeworkSubject] = useState<string | null>(null);
   const [eventCreate, setEventCreate] = useState(false), [eventDate, setEventDate] = useState<string | null>(null), [homeworkDate, setHomeworkDate] = useState<string | null>(null);
@@ -1049,7 +1050,7 @@ export default function App() {
   if (!g || adding) return <div className="mx-auto max-w-xl px-4"><Onboard onCancel={g ? () => setAdding(false) : undefined}
     onDone={x => { setMe({ ...me, groups: [...me.groups.filter(y => y.id !== x.id), x] }); pick(x); }} /></div>;
   const done = () => { setRev(r => r + 1); setOpen(null); setEdit(false); setHomeworkDate(null); setTab('assignments'); };
-  const reminderDone = () => { setRev(r => r + 1); setReminderEdit(null); setEventCreate(false); setEventEditing(null); setEventDate(null); setTab('notifications'); };
+  const reminderDone = () => { const destination = eventCreate || eventEditing ? eventReturnTab : 'notifications'; setRev(r => r + 1); setReminderEdit(null); setEventCreate(false); setEventEditing(null); setEventDate(null); setTab(destination); };
   const go = (t: Tab) => { setOpen(null); setEdit(false); setReminderEdit(null); setEventCreate(false); setEventEditing(null); setEventDate(null); setHomeworkDate(null); setTab(t); };
 
   return <div className="app-page mx-auto min-h-[100dvh] max-w-xl px-4 pb-[calc(8rem+max(env(safe-area-inset-bottom),var(--app-tg-safe-bottom,0px)))] pt-[calc(max(1.5rem,env(safe-area-inset-top))+var(--app-tg-content-top,0px))]">
