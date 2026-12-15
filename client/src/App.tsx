@@ -3,6 +3,7 @@ import { getRussianHoliday } from './holidays';
 
 const tg = (window as any).Telegram?.WebApp;
 type HW = { id: number; subject_id: number; subject_name: string; due_date: string; description: string; teacher?: string | null; link?: string | null; author: string; created_by: string; is_private?: boolean; progress_status?: Exclude<ProgressStatus, 'not_started'> | null };
+type Attachment = { id: number; homework_id: number; name: string; mime_type: string; size_bytes: number; uploaded_by: string | null; created_at: string; uploader?: string };
 type Subject = { id: number; name: string; source?: 'manual' | 'schedule'; created_by?: string | number };
 type ProgressStatus = 'not_started' | 'in_progress' | 'done';
 const PROGRESS_LABEL: Record<ProgressStatus, string> = {
@@ -21,6 +22,26 @@ async function api<T = any>(path: string, opt: RequestInit = {}): Promise<T> {
   if (!r.ok) throw new Error(j.error || 'Ошибка запроса');
   return j;
 }
+
+async function attachmentApi<T = any>(path: string, opt: RequestInit = {}): Promise<T> {
+  const r = await fetch('/api' + path, {
+    ...opt,
+    headers: {
+      Authorization: 'tma ' + (tg?.initData ?? ''),
+      'X-Group': String(gid),
+      ...(opt.headers || {})
+    }
+  });
+  if (r.status === 204) return undefined as T;
+  const type = r.headers.get('content-type') || '';
+  const payload = type.includes('application/json') ? await r.json().catch(() => ({})) : await r.blob();
+  if (!r.ok) throw new Error((payload as any)?.error || 'Не удалось обработать файл');
+  return payload as T;
+}
+const fileSizeLabel = (bytes: number) => bytes < 1024 * 1024
+  ? `${Math.max(1, Math.round(bytes / 1024))} КБ`
+  : `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
 const label = (s: string) => {
@@ -183,6 +204,12 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
   const [progress, setProgress] = useState<ProgressStatus>('not_started');
   const [progressBusy, setProgressBusy] = useState(false);
   const [progressError, setProgressError] = useState('');
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachmentsLoading, setAttachmentsLoading] = useState(true);
+  const [attachmentsBusy, setAttachmentsBusy] = useState(false);
+  const [attachmentsError, setAttachmentsError] = useState('');
+  const [preview, setPreview] = useState<{ name: string; mime: string; url: string } | null>(null);
+  const uploadInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     let active = true;
     api<{ status: ProgressStatus }>(`/homework/${h.id}/progress`)
@@ -190,6 +217,18 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
       .catch(e => { if (active) setProgressError(e.message); });
     return () => { active = false; };
   }, [h.id]);
+  const loadAttachments = useCallback(async () => {
+    setAttachmentsLoading(true);
+    try {
+      const result = await attachmentApi<Attachment[]>(`/homework/${h.id}/attachments`);
+      setAttachments(result);
+      setAttachmentsError('');
+    } catch (e: any) { setAttachmentsError(e.message || 'Не удалось загрузить список файлов'); }
+    finally { setAttachmentsLoading(false); }
+  }, [h.id]);
+  useEffect(() => { loadAttachments(); }, [loadAttachments]);
+  useEffect(() => () => { if (preview?.url) URL.revokeObjectURL(preview.url); }, [preview?.url]);
+
   const changeProgress = async (status: ProgressStatus) => {
     setProgressBusy(true); setProgressError('');
     try {
@@ -204,11 +243,95 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
   const isOwner = String(h.created_by) === String(me.id);
   const can = h.is_private ? isOwner : role !== 'member' || isOwner;
   const del = () => tg?.showConfirm('Удалить задание?', async (ok: boolean) => { if (ok) { await api(`/homework/${h.id}`, { method: 'DELETE' }); onDeleted(); } });
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setAttachmentsBusy(true); setAttachmentsError('');
+    try {
+      for (const file of Array.from(files)) {
+        await attachmentApi<Attachment>(`/homework/${h.id}/attachments`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-File-Name': encodeURIComponent(file.name),
+            'X-File-Mime': file.type || 'application/octet-stream'
+          },
+          body: file
+        });
+      }
+      await loadAttachments();
+      haptic('success');
+    } catch (e: any) {
+      setAttachmentsError(e.message || 'Не удалось загрузить файл');
+      haptic('error');
+      await loadAttachments();
+    } finally {
+      setAttachmentsBusy(false);
+      if (uploadInput.current) uploadInput.current.value = '';
+    }
+  };
+  const openAttachment = async (file: Attachment) => {
+    try {
+      const blob = await attachmentApi<Blob>(`/homework/${h.id}/attachments/${file.id}`);
+      const url = URL.createObjectURL(blob);
+      if (file.mime_type === 'application/pdf' || file.mime_type.startsWith('image/')) {
+        setPreview({ name: file.name, mime: file.mime_type, url });
+      } else {
+        const a = document.createElement('a');
+        a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+        URL.revokeObjectURL(url);
+      }
+    } catch (e: any) { setAttachmentsError(e.message || 'Не удалось открыть файл'); }
+  };
+  const removeAttachment = async (file: Attachment) => {
+    const remove = async (ok: boolean) => {
+      if (!ok) return;
+      setAttachmentsBusy(true); setAttachmentsError('');
+      try {
+        await attachmentApi(`/homework/${h.id}/attachments/${file.id}`, { method: 'DELETE' });
+        setAttachments(prev => prev.filter(x => x.id !== file.id));
+        haptic('success');
+      } catch (e: any) { setAttachmentsError(e.message || 'Не удалось удалить файл'); }
+      finally { setAttachmentsBusy(false); }
+    };
+    if (tg?.showConfirm) tg.showConfirm(`Удалить «${file.name}»?`, remove);
+    else remove(window.confirm(`Удалить «${file.name}»?`));
+  };
   return <div className="fade">
     <div className="flex items-center gap-2 text-sm font-medium"><span className={h.is_private ? 'text-muted' : 'text-accent'}>{subjectLabel(h.subject_name)}</span>{h.is_private && <span className="rounded-md bg-muted/15 px-2 py-0.5 text-xs font-medium text-muted">Личное</span>}</div>
     <h1 className="mt-1 text-2xl font-semibold tracking-tight">{label(h.due_date)}</h1>
     <p className="mt-5 whitespace-pre-wrap text-[17px] leading-relaxed">{h.description}</p>
     {h.link && <button onClick={() => tg?.openLink(h.link)} className="mt-3 block text-accent">Материалы ↗</button>}
+
+    <section className="mt-7 rounded-2xl border border-line bg-card p-4">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="font-semibold">Прикреплённые файлы</h2>
+          <p className="mt-0.5 text-xs text-muted">{attachments.length ? `${attachments.length} файл(ов)` : 'Материалы к этому заданию'}</p>
+        </div>
+        {can && <button type="button" disabled={attachmentsBusy} onClick={() => uploadInput.current?.click()} className="shrink-0 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
+          {attachmentsBusy ? 'Загрузка…' : '＋ Добавить'}
+        </button>}
+        <input ref={uploadInput} type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.webp,.zip" className="hidden" onChange={e => upload(e.target.files)} />
+      </div>
+      <p className="mb-3 text-xs text-muted">PDF, Word, Excel, PowerPoint, TXT, CSV, изображения и ZIP · до 10 МБ на файл</p>
+      {attachmentsError && <p role="alert" className="mb-3 rounded-lg bg-red-500/5 px-3 py-2 text-sm text-red-500">{attachmentsError}</p>}
+      {attachmentsLoading ? <p className="py-3 text-sm text-muted">Загрузка файлов…</p>
+        : !attachments.length ? <p className="rounded-xl border border-dashed border-line px-3 py-5 text-center text-sm text-muted">Пока нет прикреплённых файлов</p>
+        : <div className="divide-y divide-line">
+          {attachments.map(file => <div key={file.id} className="flex items-center gap-3 py-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent">
+              <Ico>{file.mime_type === 'application/pdf' ? <><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M9 15h6M9 18h4"/></> : file.mime_type.startsWith('image/') ? <><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 15-5-5L5 20"/></> : <><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M9 14h6M9 17h6"/></>}</Ico>
+            </div>
+            <button type="button" onClick={() => openAttachment(file)} className="min-w-0 flex-1 text-left">
+              <span className="block truncate text-sm font-medium">{file.name}</span>
+              <span className="mt-0.5 block text-xs text-muted">{fileSizeLabel(Number(file.size_bytes))}{file.uploader ? ` · ${file.uploader}` : ''}</span>
+            </button>
+            {can && <button type="button" disabled={attachmentsBusy} aria-label="Удалить файл" onClick={() => removeAttachment(file)} className="rounded-lg p-2 text-muted disabled:opacity-40"><Ico><path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3"/></Ico></button>}
+          </div>)}
+        </div>}
+      <p className="mt-2 text-[11px] text-muted">Общий лимит файлов группы — 250 МБ.</p>
+    </section>
+
     <div className="mt-7 rounded-2xl border border-line bg-card p-4">
       <div className="mb-2 text-sm font-medium">Мой прогресс</div>
       <select value={progress} disabled={progressBusy} onChange={e => changeProgress(e.target.value as ProgressStatus)}
@@ -223,6 +346,17 @@ function Detail({ h, me, role, onEdit, onDeleted }: { h: HW; me: User; role: Rol
     {can && <div className="mt-8 flex gap-3">
       <button onClick={onEdit} className="flex-1 rounded-xl border border-line bg-card py-3">Изменить</button>
       <button onClick={del} className="flex-1 rounded-xl border border-line bg-card py-3 text-red-500">Удалить</button></div>}
+    {preview && <div className="fixed inset-0 z-[100] flex flex-col bg-black/90 p-3" role="dialog" aria-modal="true" aria-label={preview.name}>
+      <div className="flex items-center justify-between gap-3 pb-3 text-white">
+        <span className="min-w-0 truncate text-sm font-medium">{preview.name}</span>
+        <button type="button" onClick={() => setPreview(null)} className="shrink-0 rounded-lg bg-white/15 px-3 py-2 text-sm">Закрыть</button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto rounded-xl bg-white">
+        {preview.mime === 'application/pdf'
+          ? <iframe title={preview.name} src={preview.url} className="h-full min-h-[70vh] w-full border-0" />
+          : <img src={preview.url} alt={preview.name} className="mx-auto max-h-full max-w-full object-contain" />}
+      </div>
+    </div>}
   </div>;
 }
 
