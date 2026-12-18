@@ -1012,15 +1012,20 @@ async function botHandleCommand(message) {
   if (!match) return;
   const command = match[1].toLowerCase();
   const requestedGroup = match[2];
+  const startPayload = String(message.text || '').trim().split(/\s+/, 2)[1] || '';
   try {
     if (command === 'start') {
+      const inviteCode = startPayload.match(/^join_([a-f0-9]{8})$/i)?.[1]?.toUpperCase();
+      const webAppUrl = 'https://bro67.onrender.com' + (inviteCode ? '?join=' + encodeURIComponent(inviteCode) : '');
       await telegramCall('sendMessage', {
         chat_id: chatId,
-        text: 'Привет! Я бот Дневника ДЗ — твой помощник по учёбе.\n\nЗдесь можно быстро посмотреть расписание на сегодня и завтра, посмотреть домашние задания.\n\nЧтобы начать, открой дневник кнопкой ниже. Войди в приложение и выбери свою учебную группу. А команды бота всегда можно посмотреть через /help.',
+        text: inviteCode
+          ? 'Тебя пригласили в группу Дневника ДЗ. Нажми кнопку ниже — приложение автоматически добавит тебя в группу.'
+          : 'Привет! Я бот Дневника ДЗ — твой помощник по учёбе.\\n\\nЗдесь можно быстро посмотреть расписание на сегодня и завтра, посмотреть домашние задания.\\n\\nЧтобы начать, открой дневник кнопкой ниже. Войди в приложение и выбери свою учебную группу. А команды бота всегда можно посмотреть через /help.',
         reply_markup: {
           inline_keyboard: [[{
             text: 'Использовать дневник',
-            web_app: { url: 'https://bro67.onrender.com' }
+            web_app: { url: webAppUrl }
           }]]
         },
         disable_web_page_preview: true
