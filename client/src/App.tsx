@@ -411,6 +411,7 @@ const box = 'divide-y divide-line overflow-hidden rounded-2xl border border-line
 
 function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup, onPick, onAdd, onProfileChange, onGroupChange }: { me: User; groups: Group[]; g: Group; bot: string | null; subjects: Subject[]; onDeleteSubject: (id: number) => void; onDeleteGroup: () => void; onPick: (g: Group) => void; onAdd: () => void; onProfileChange: (u: User) => void; onGroupChange: (g: Group) => void }) {
   const [code, setCode] = useState(''), [members, setMembers] = useState<Member[]>([]);
+  const [showQr, setShowQr] = useState(false);
   const [nickname, setNickname] = useState(me.display_name ?? ''), [groupName, setGroupName] = useState(g.name);
   const [catalog, setCatalog] = useState<ScheduleInstitute[]>([]), [catalogLoading, setCatalogLoading] = useState(false), [catalogRefreshing, setCatalogRefreshing] = useState(false), [institute, setInstitute] = useState(''), [groupSearch, setGroupSearch] = useState(''), [showGroupPicker, setShowGroupPicker] = useState(false);
   const [schedule, setSchedule] = useState<ScheduleState | null>(null), [scheduleBusy, setScheduleBusy] = useState(false), [scheduleError, setScheduleError] = useState(''), [scheduleMessage, setScheduleMessage] = useState('');
@@ -589,6 +590,13 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
         <div className="border-t border-line p-4">
         <div className="text-2xl font-semibold tracking-widest text-accent">{code || '…'}</div>
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3 text-sm"><button onClick={share} className="rounded-xl bg-accent px-4 py-2.5 font-medium text-white">Поделиться</button><button onClick={renew} className="text-muted">Новый код</button></div>
+        <button type="button" onClick={() => setShowQr(value => !value)} disabled={!code || !bot} className="mt-4 w-full rounded-xl border border-line bg-bg px-4 py-3 text-sm font-medium disabled:opacity-50">{showQr ? 'Скрыть QR-код' : 'Сгенерировать QR-код'}</button>
+        {showQr && bot && code && <div className="mt-4 flex flex-col items-center rounded-2xl bg-white p-4 text-center">
+          <img src={`https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=12&data=${encodeURIComponent(`https://t.me/${bot}?start=join_${code}`)}`} alt={`QR-код для вступления в группу ${g.name}`} width="280" height="280" className="h-64 w-64 max-w-full" />
+          <p className="mt-3 text-sm font-medium text-gray-900">Отсканируй камерой телефона</p>
+          <p className="mt-1 text-xs text-gray-600">Откроется бот Дневника ДЗ. Нажми «Использовать дневник» — группа добавится автоматически.</p>
+        </div>}
+        {!bot && <p className="mt-2 text-xs text-muted">QR-код недоступен: не настроено имя Telegram-бота.</p>}
         </div>
       </details>
       <details className="mt-5 rounded-2xl border border-line bg-card">
@@ -1007,7 +1015,21 @@ export default function App() {
     tg?.onEvent?.('contentSafeAreaChanged', syncTelegramLayout);
     tg?.onEvent?.('viewportChanged', syncTelegramLayout);
     if (!tg?.initData) return setFatal('Откройте приложение через Telegram-бота');
-    api<{ user: User; groups: Group[]; bot: string | null }>('/me').then(r => {
+    api<{ user: User; groups: Group[]; bot: string | null }>('/me').then(async r => {
+      const inviteCode = new URLSearchParams(window.location.search).get('join')?.trim().toUpperCase();
+      if (inviteCode) {
+        try {
+          const joined = await api<Group>('/join', { method: 'POST', body: JSON.stringify({ code: inviteCode }) });
+          setMe({ ...r, groups: [...r.groups.filter(x => x.id !== joined.id), joined] });
+          window.history.replaceState({}, '', window.location.pathname);
+          pick(joined);
+          return;
+        } catch (e: any) {
+          setMe(r);
+          setFatal('Не удалось вступить в группу по QR-коду: ' + (e.message || 'проверь приглашение'));
+          return;
+        }
+      }
       setMe(r);
       let saved = 0; try { saved = Number(localStorage.getItem('gid')); } catch {}
       const x = r.groups.find(y => y.id === saved) ?? r.groups[0];
