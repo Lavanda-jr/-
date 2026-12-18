@@ -592,9 +592,9 @@ function Profile({ me, groups, g, bot, subjects, onDeleteSubject, onDeleteGroup,
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3 text-sm"><button onClick={share} className="rounded-xl bg-accent px-4 py-2.5 font-medium text-white">Поделиться</button><button onClick={renew} className="text-muted">Новый код</button></div>
         <button type="button" onClick={() => setShowQr(value => !value)} disabled={!code || !bot} className="mt-4 w-full rounded-xl border border-line bg-bg px-4 py-3 text-sm font-medium disabled:opacity-50">{showQr ? 'Скрыть QR-код' : 'Сгенерировать QR-код'}</button>
         {showQr && bot && code && <div className="mt-4 flex flex-col items-center rounded-2xl bg-white p-4 text-center">
-          <img src={`https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=12&data=${encodeURIComponent(`https://t.me/${bot}?start=join_${code}`)}`} alt={`QR-код для вступления в группу ${g.name}`} width="280" height="280" className="h-64 w-64 max-w-full" />
+          <img src={`https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=12&data=${encodeURIComponent(`https://t.me/${bot}?startapp=join_${code}`)}`} alt={`QR-код для вступления в группу ${g.name}`} width="280" height="280" className="h-64 w-64 max-w-full" />
           <p className="mt-3 text-sm font-medium text-gray-900">Отсканируй камерой телефона</p>
-          <p className="mt-1 text-xs text-gray-600">Откроется бот Дневника ДЗ. Нажми «Использовать дневник» — группа добавится автоматически.</p>
+          <p className="mt-1 text-xs text-gray-600">Дневник откроется сразу, а группа добавится автоматически.</p>
         </div>}
         {!bot && <p className="mt-2 text-xs text-muted">QR-код недоступен: не настроено имя Telegram-бота.</p>}
         </div>
@@ -1016,7 +1016,10 @@ export default function App() {
     tg?.onEvent?.('viewportChanged', syncTelegramLayout);
     if (!tg?.initData) return setFatal('Откройте приложение через Telegram-бота');
     api<{ user: User; groups: Group[]; bot: string | null }>('/me').then(async r => {
-      const inviteCode = new URLSearchParams(window.location.search).get('join')?.trim().toUpperCase();
+      const queryInviteCode = new URLSearchParams(window.location.search).get('join')?.trim();
+      const startParam = String(tg?.initDataUnsafe?.start_param ?? '').trim();
+      const startInviteCode = startParam.match(/^join_([a-f0-9]{8})$/i)?.[1];
+      const inviteCode = (queryInviteCode || startInviteCode)?.trim().toUpperCase();
       if (inviteCode) {
         try {
           const joined = await api<Group>('/join', { method: 'POST', body: JSON.stringify({ code: inviteCode }) });
