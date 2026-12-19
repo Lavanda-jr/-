@@ -1,0 +1,54 @@
+name: Bundle MISIS schedule files
+
+on:
+  push:
+    branches:
+      - feature/diary-upgrade
+    paths-ignore:
+      - 'server/data/schedule/**'
+      - 'server/data/exams/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: misis-schedule-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  download-and-parse:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/diary-upgrade
+          fetch-depth: 0
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install XLSX parser
+        run: npm --prefix server install
+      - name: Download official class timetable files
+        run: node scripts/sync-misis-schedule.mjs
+      - name: Validate weekly timetable days
+        run: |
+          node --input-type=module -e "import fs from 'node:fs'; const c = JSON.parse(fs.readFileSync('server/data/schedule/catalog.json', 'utf8')); const broken = c.institutes.flatMap(i => i.groups.filter(g => g.lessons?.length && !g.lessons.some(l => l.day)).map(g => i.name + ': ' + g.code)); if (c.institutes.length !== 9 || broken.length) { console.error('Groups with unrecognized weekdays:', broken); process.exit(1); } console.log('All ' + c.institutes.length + ' institutes have weekly timetable days for every parsed group.');"
+      - name: Download and parse official exam schedules
+        run: node scripts/sync-misis-exams.mjs
+      - name: Validate all nine official exam catalogs
+        run: |
+          node --input-type=module -e "import { getExamCatalogAudit } from './server/exams.js'; const c = await getExamCatalogAudit(); if (c.institutes.length !== 9 || c.institutes.some(i => i.status !== 'ready' || i.groups < 1 || i.groups_with_exams < 1)) { console.error(JSON.stringify(c, null, 2)); process.exit(1); } console.log(c.institutes.map(i => i.name + ': ' + i.groups_with_exams + '/' + i.groups + ' groups, ' + i.exams + ' exams').join('\\n'));"
+      - name: Commit bundled timetable and exam snapshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server/data/schedule server/data/exams
+          if git diff --cached --quiet; then
+            echo "Schedule and exam snapshots have not changed"
+          else
+            git commit -m "chore: update bundled MISIS schedules [skip ci]"
+            git push origin HEAD:feature/diary-upgrade
+          fi
